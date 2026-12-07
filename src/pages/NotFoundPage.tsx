@@ -6,10 +6,10 @@ import { BRAND } from "@/lib/constants";
 export default function NotFoundPage() {
   const navigate = useNavigate();
   return (
-    <div className="grid min-h-screen place-items-center px-5">
+    <main className="grid min-h-screen place-items-center px-5">
       <div className="max-w-sm space-y-5 text-center">
         <div className="flex items-center justify-center gap-3">
-          <img src="/logo.svg" alt="" className="h-10 w-10 rounded-lg" />
+          <img src="/logo.jpg" alt="" className="h-10 w-10 rounded-lg" />
           <span className="font-heading text-base font-semibold">{BRAND.name}</span>
         </div>
         <div className="grid h-14 w-14 mx-auto place-items-center rounded-full bg-muted text-muted-foreground">
@@ -30,6 +30,6 @@ export default function NotFoundPage() {
           </Button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

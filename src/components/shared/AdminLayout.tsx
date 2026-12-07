@@ -19,11 +19,12 @@ import { titleCase } from "@/lib/helpers";
 import type { NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
+import { SkipLink } from "./SkipLink";
 
 function BrandMark() {
   return (
     <div className="flex items-center gap-2">
-      <img src="/logo.svg" alt="" className="h-8 w-8 rounded-md" />
+      <img src="/logo.jpg" alt="" className="h-8 w-8 rounded-md" />
       <div className="leading-tight">
         <p className="font-heading text-sm font-semibold">{BRAND.name}</p>
         <p className="text-[11px] text-muted-foreground">{BRAND.tagline}</p>
@@ -34,7 +35,7 @@ function BrandMark() {
 
 function NavList({ nav, onNavigate }: { nav: NavItem[]; onNavigate?: () => void }) {
   return (
-    <nav className="space-y-1 px-2">
+    <nav aria-label="Main" className="space-y-1 px-2">
       {nav.map((item) => (
         <NavLink
           key={item.to}
@@ -50,7 +51,7 @@ function NavList({ nav, onNavigate }: { nav: NavItem[]; onNavigate?: () => void 
             )
           }
         >
-          <item.icon className="h-4 w-4 shrink-0" />
+          <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="truncate">{item.label}</span>
         </NavLink>
       ))}
@@ -75,6 +76,8 @@ export function AdminLayout({ nav }: { nav: NavItem[] }) {
 
   return (
     <div className="min-h-screen bg-muted/30">
+      <SkipLink />
+
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-background lg:flex">
         <div className="flex h-16 items-center px-4">
@@ -159,7 +162,11 @@ export function AdminLayout({ nav }: { nav: NavItem[] }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl px-3 py-4 sm:px-4 sm:py-6">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-7xl px-3 py-4 outline-none sm:px-4 sm:py-6"
+        >
           <Outlet />
         </main>
       </div>

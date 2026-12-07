@@ -4,6 +4,7 @@ import { Moon, ShoppingBag, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
+import { SkipLink } from "./SkipLink";
 
 interface CustomerShellProps {
   businessName: string;
@@ -38,6 +39,7 @@ export function CustomerShell({
 
   return (
     <div className={cn("customer-shell min-h-screen bg-muted/30", className)}>
+      <SkipLink />
       <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-background shadow-sm">
         <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
           <div className="flex items-center gap-3 px-4 py-3">
@@ -58,7 +60,9 @@ export function CustomerShell({
             {rewardsHref ? (
               <Button asChild variant="ghost" size="icon" aria-label="My loyalty card">
                 <Link to={rewardsHref}>
-                  <span className="text-lg leading-none">🎁</span>
+                  <span className="text-lg leading-none" aria-hidden="true">
+                    🎁
+                  </span>
                 </Link>
               </Button>
             ) : null}
@@ -92,7 +96,9 @@ export function CustomerShell({
           {banner}
         </header>
 
-        <main className="flex-1 pb-24">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 pb-24 outline-none">
+          {children}
+        </main>
       </div>
     </div>
   );

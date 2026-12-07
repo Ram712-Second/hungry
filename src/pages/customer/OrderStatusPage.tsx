@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CheckCircle2, Gift, PartyPopper, Phone } from "lucide-react";
+import { CheckCircle2, Gift, PartyPopper, Phone, Receipt } from "lucide-react";
 import type { Order, OrderStatus } from "@/types";
 import type { LoyaltyLookup } from "@/services/loyaltyService";
 import { orderService } from "@/services/orderService";
 import { loyaltyService } from "@/services/loyaltyService";
 import { DEFAULT_OUTLET_SLUG, businessName, outletName } from "@/services/context";
 import { CustomerShell } from "@/components/shared/CustomerShell";
-import { ErrorState, LoadingSkeleton } from "@/components/shared/States";
+import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/shared/States";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PriceText } from "@/components/shared/PriceText";
 import { TokenBadge } from "@/components/customer/TokenBadge";
@@ -93,7 +93,18 @@ export default function OrderStatusPage() {
           <LoadingSkeleton variant="list" count={5} />
         ) : error ? (
           <ErrorState description={error} onRetry={() => void load()} />
-        ) : !order ? null : (
+        ) : !order ? (
+          <EmptyState
+            icon={<Receipt className="h-6 w-6" />}
+            title="Order not found"
+            description="We couldn't find this order. It may have expired — order again from the menu."
+            action={
+              <Button asChild>
+                <Link to={`/m/${outletSlug}`}>Back to menu</Link>
+              </Button>
+            }
+          />
+        ) : (
           <>
             <TokenBadge token={order.tokenNumber} />
 

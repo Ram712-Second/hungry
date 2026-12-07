@@ -35,7 +35,7 @@ export default function LegalPage({ kind }: LegalPageProps) {
   return (
     <div className="mx-auto max-w-2xl px-5 py-10">
       <div className="mb-6 flex items-center gap-3">
-        <img src="/logo.svg" alt="" className="h-10 w-10 rounded-lg" />
+        <img src="/logo.jpg" alt="" className="h-10 w-10 rounded-lg" />
         <div>
           <p className="font-heading text-base font-semibold">{BRAND.name}</p>
           <p className="text-xs text-muted-foreground">{BRAND.tagline}</p>

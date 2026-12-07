@@ -90,7 +90,7 @@ export default function LoginPage() {
       {/* Brand panel */}
       <div className="relative hidden flex-col justify-between bg-brown p-10 text-cream lg:flex">
         <div className="flex items-center gap-3">
-          <img src="/logo.svg" alt="" className="h-12 w-12 rounded-xl" />
+          <img src="/logo.jpg" alt="" className="h-12 w-12 rounded-xl" />
           <div>
             <p className="font-heading text-lg font-semibold text-cream">{BRAND.name}</p>
             <p className="text-sm text-cream/70">{BRAND.tagline}</p>
@@ -119,7 +119,7 @@ export default function LoginPage() {
       <div className="flex items-center justify-center bg-background px-5 py-10">
         <div className="w-full max-w-sm space-y-6">
           <div className="flex items-center gap-3 lg:hidden">
-            <img src="/logo.svg" alt="" className="h-10 w-10 rounded-lg" />
+            <img src="/logo.jpg" alt="" className="h-10 w-10 rounded-lg" />
             <div>
               <p className="font-heading text-base font-semibold">{BRAND.name}</p>
               <p className="text-xs text-muted-foreground">{BRAND.tagline}</p>

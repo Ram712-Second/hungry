@@ -8,7 +8,7 @@ import { loyaltyService } from "@/services/loyaltyService";
 import { DEFAULT_OUTLET_SLUG } from "@/services/context";
 import { useCart } from "@/context/CartContext";
 import { CustomerShell } from "@/components/shared/CustomerShell";
-import { EmptyState, ErrorState } from "@/components/shared/States";
+import { EmptyState, ErrorState, LoadingSkeleton } from "@/components/shared/States";
 import { PhoneInput, isValidIndianPhone } from "@/components/shared/PhoneInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { PriceText } from "@/components/shared/PriceText";
@@ -108,9 +108,11 @@ export default function RewardsPage() {
           </Button>
         </form>
 
-        {error ? <ErrorState description={error} onRetry={() => void check(phone)} /> : null}
+        {loading ? <LoadingSkeleton variant="cards" count={3} /> : null}
 
-        {!error && lookup && !lookup.found ? (
+        {!loading && error ? <ErrorState description={error} onRetry={() => void check(phone)} /> : null}
+
+        {!loading && !error && lookup && !lookup.found ? (
           <EmptyState
             icon={<Gift className="h-6 w-6" />}
             title="No loyalty card yet"
@@ -118,7 +120,7 @@ export default function RewardsPage() {
           />
         ) : null}
 
-        {!error && lookup?.found && account && settings ? (
+        {!loading && !error && lookup?.found && account && settings ? (
           <>
             <section className="rounded-xl border bg-card p-4">
               <div className="flex items-center justify-between">
