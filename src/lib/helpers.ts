@@ -126,3 +126,11 @@ export function maskSecret(secret: string): string {
   if (!secret) return "";
   return "•".repeat(Math.min(secret.length, 24));
 }
+
+/** Turns an unknown thrown value into a message safe to show in the UI. */
+export function errorMessage(
+  error: unknown,
+  fallback = "Something went wrong. Please try again.",
+): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}

@@ -10,6 +10,11 @@ import LegalPage from "@/pages/LegalPage";
 import LoginPage from "@/pages/LoginPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 import PlaceholderPage from "@/pages/PlaceholderPage";
+import MenuPage from "@/pages/customer/MenuPage";
+import CheckoutPage from "@/pages/customer/CheckoutPage";
+import OrderStatusPage from "@/pages/customer/OrderStatusPage";
+import RewardsPage from "@/pages/customer/RewardsPage";
+import KitchenPage from "@/pages/kitchen/KitchenPage";
 
 /* Each screen below is replaced with its real page in the matching build step. */
 const customer = (title: string, step: string, description: string) => (
@@ -28,22 +33,10 @@ export default function App() {
         <CartProvider>
           <Routes>
             {/* Customer (no login) — built in step 2 */}
-            <Route
-              path="/m/:outletSlug"
-              element={customer("Menu", "step 2", "The scan-to-order QR menu for this outlet.")}
-            />
-            <Route
-              path="/m/:outletSlug/checkout"
-              element={customer("Checkout", "step 2", "Order summary, phone number and dummy payment.")}
-            />
-            <Route
-              path="/m/:outletSlug/order/:orderId"
-              element={customer("Order status", "step 2", "Token number, live status and loyalty result.")}
-            />
-            <Route
-              path="/m/:outletSlug/rewards"
-              element={customer("My loyalty card", "step 2", "Stamp card, rewards and recent orders.")}
-            />
+            <Route path="/m/:outletSlug" element={<MenuPage />} />
+            <Route path="/m/:outletSlug/checkout" element={<CheckoutPage />} />
+            <Route path="/m/:outletSlug/order/:orderId" element={<OrderStatusPage />} />
+            <Route path="/m/:outletSlug/rewards" element={<RewardsPage />} />
 
             {/* Auth */}
             <Route path="/login" element={<LoginPage />} />
@@ -53,7 +46,7 @@ export default function App() {
               path="/kitchen"
               element={
                 <RoleGuard allow={["staff", "owner"]}>
-                  {customer("Kitchen screen", "step 3", "New, Preparing and Ready columns for the outlet.")}
+                  <KitchenPage />
                 </RoleGuard>
               }
             />
