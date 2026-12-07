@@ -123,6 +123,25 @@ export const superService = {
     return withDelay(rows);
   },
 
+  /** Per-business daily sales trend for the business detail page. */
+  async businessSalesTrend(
+    businessId: string,
+    days = 7,
+  ): Promise<{ date: string; label: string; orders: number; salesPaise: number }[]> {
+    const rows = Array.from({ length: days }, (_, index) => {
+      const day = addDays(new Date(), -(days - 1 - index));
+      const date = todayISO(day);
+      const dayOrders = db.orders.filter((o) => o.businessId === businessId && o.orderDate === date && isSale(o));
+      return {
+        date,
+        label: day.toLocaleDateString("en-IN", { weekday: "short" }),
+        orders: dayOrders.length,
+        salesPaise: dayOrders.reduce((s, o) => s + o.totalPaise, 0),
+      };
+    });
+    return withDelay(rows);
+  },
+
   async platformStats(): Promise<PlatformStats> {
     const today = todayISO();
     const allOrders = db.orders;

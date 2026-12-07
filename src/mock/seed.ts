@@ -85,6 +85,8 @@ const businesses: Business[] = [
     status: "active",
     planId: "plan_pro",
     highlight: "Shawarma · Loaded fries",
+    createdAt: addDays(new Date(), -210).toISOString(),
+    featureFlags: { loyalty: true, customBranding: true, reports: true },
   },
   {
     id: BD.wrap,
@@ -95,6 +97,8 @@ const businesses: Business[] = [
     status: "active",
     planId: "plan_basic",
     highlight: "Wraps · Rolls",
+    createdAt: addDays(new Date(), -95).toISOString(),
+    featureFlags: { loyalty: true, customBranding: false, reports: true },
   },
   {
     id: BD.taco,
@@ -105,6 +109,8 @@ const businesses: Business[] = [
     status: "suspended",
     planId: "plan_free",
     highlight: "Tacos · Nachos",
+    createdAt: addDays(new Date(), -40).toISOString(),
+    featureFlags: { loyalty: false, customBranding: false, reports: false },
   },
   {
     id: BD.biryani,
@@ -115,6 +121,8 @@ const businesses: Business[] = [
     status: "pending",
     planId: "plan_free",
     highlight: "Dum biryani",
+    createdAt: addDays(new Date(), -3).toISOString(),
+    featureFlags: { loyalty: false, customBranding: false, reports: false },
   },
 ];
 

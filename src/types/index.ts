@@ -6,6 +6,12 @@
 
 export type BusinessStatus = "pending" | "active" | "suspended";
 
+export interface BusinessFeatureFlags {
+  loyalty: boolean;
+  customBranding: boolean;
+  reports: boolean;
+}
+
 export interface Business {
   id: string;
   name: string;
@@ -15,6 +21,8 @@ export interface Business {
   status: BusinessStatus;
   planId: string;
   highlight?: string;
+  createdAt: string;
+  featureFlags: BusinessFeatureFlags;
 }
 
 export interface Outlet {

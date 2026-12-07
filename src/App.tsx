@@ -9,7 +9,6 @@ import { OWNER_NAV, SUPER_NAV } from "@/lib/nav";
 import LegalPage from "@/pages/LegalPage";
 import LoginPage from "@/pages/LoginPage";
 import NotFoundPage from "@/pages/NotFoundPage";
-import PlaceholderPage from "@/pages/PlaceholderPage";
 import MenuPage from "@/pages/customer/MenuPage";
 import CheckoutPage from "@/pages/customer/CheckoutPage";
 import OrderStatusPage from "@/pages/customer/OrderStatusPage";
@@ -24,11 +23,12 @@ import ReportsPage from "@/pages/admin/ReportsPage";
 import QrCodesPage from "@/pages/admin/QrCodesPage";
 import StaffPage from "@/pages/admin/StaffPage";
 import BusinessSettingsPage from "@/pages/admin/BusinessSettingsPage";
-
-/* Each screen below is replaced with its real page in the matching build step. */
-const customer = (title: string, step: string, description: string) => (
-  <PlaceholderPage title={title} description={description} step={step} />
-);
+import PlatformDashboardPage from "@/pages/super/PlatformDashboardPage";
+import BusinessesPage from "@/pages/super/BusinessesPage";
+import BusinessDetailPage from "@/pages/super/BusinessDetailPage";
+import PlansPage from "@/pages/super/PlansPage";
+import SubscriptionsPage from "@/pages/super/SubscriptionsPage";
+import AuditLogsPage from "@/pages/super/AuditLogsPage";
 
 function ThemedToaster() {
   const { mode } = useTheme();
@@ -89,21 +89,12 @@ export default function App() {
                 </RoleGuard>
               }
             >
-              <Route index element={customer("Platform dashboard", "step 6", "Platform-wide sales and activity.")} />
-              <Route
-                path="businesses"
-                element={customer("Businesses", "step 6", "Every business, its plan and its status.")}
-              />
-              <Route
-                path="businesses/:id"
-                element={customer("Business detail", "step 6", "Overview, plan, features and activity.")}
-              />
-              <Route path="plans" element={customer("Plans", "step 6", "Free, Basic and Pro plans.")} />
-              <Route
-                path="subscriptions"
-                element={customer("Subscriptions", "step 6", "Renewals, trials and overdue accounts.")}
-              />
-              <Route path="audit" element={customer("Audit logs", "step 6", "Who changed what and when.")} />
+              <Route index element={<PlatformDashboardPage />} />
+              <Route path="businesses" element={<BusinessesPage />} />
+              <Route path="businesses/:id" element={<BusinessDetailPage />} />
+              <Route path="plans" element={<PlansPage />} />
+              <Route path="subscriptions" element={<SubscriptionsPage />} />
+              <Route path="audit" element={<AuditLogsPage />} />
             </Route>
 
             {/* Public */}
