@@ -279,6 +279,8 @@ export interface SalesReport {
     rewardsEarned: number;
     rewardsRedeemed: number;
     rewardsExpired: number;
+    /** Total value given away as free rewards in the range. */
+    rewardsGivenValuePaise: number;
   };
 }
 

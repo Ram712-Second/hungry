@@ -19,6 +19,11 @@ import DashboardPage from "@/pages/admin/DashboardPage";
 import OrdersPage from "@/pages/admin/OrdersPage";
 import MenuItemsPage from "@/pages/admin/MenuItemsPage";
 import AvailabilityPage from "@/pages/admin/AvailabilityPage";
+import LoyaltyPage from "@/pages/admin/LoyaltyPage";
+import ReportsPage from "@/pages/admin/ReportsPage";
+import QrCodesPage from "@/pages/admin/QrCodesPage";
+import StaffPage from "@/pages/admin/StaffPage";
+import BusinessSettingsPage from "@/pages/admin/BusinessSettingsPage";
 
 /* Each screen below is replaced with its real page in the matching build step. */
 const customer = (title: string, step: string, description: string) => (
@@ -68,20 +73,11 @@ export default function App() {
               <Route path="orders" element={<OrdersPage />} />
               <Route path="menu" element={<MenuItemsPage />} />
               <Route path="availability" element={<AvailabilityPage />} />
-              <Route
-                path="loyalty"
-                element={customer("Loyalty settings", "step 5", "Target, daily cap, expiry and reward rules.")}
-              />
-              <Route
-                path="reports"
-                element={customer("Sales reports", "step 5", "Sales, rush hours and loyalty performance.")}
-              />
-              <Route path="qr" element={customer("QR codes", "step 5", "Printable QR codes for each outlet.")} />
-              <Route path="staff" element={customer("Staff", "step 5", "Team members, roles and access.")} />
-              <Route
-                path="settings"
-                element={customer("Business settings", "step 5", "Branding, ordering, payments and notifications.")}
-              />
+              <Route path="loyalty" element={<LoyaltyPage />} />
+              <Route path="reports" element={<ReportsPage />} />
+              <Route path="qr" element={<QrCodesPage />} />
+              <Route path="staff" element={<StaffPage />} />
+              <Route path="settings" element={<BusinessSettingsPage />} />
             </Route>
 
             {/* Superadmin — step 6 */}

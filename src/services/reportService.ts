@@ -171,6 +171,7 @@ export const reportService = {
     const rewardsEarned = db.loyaltyRewards.filter(
       (r) => new Date(r.earnedAt).getTime() >= startOfDay(range.from).getTime(),
     ).length;
+    const rewardsGivenValuePaise = salesOrders.reduce((s, o) => s + o.discountPaise, 0);
 
     return withDelay({
       rangeLabel: range.label,
@@ -185,7 +186,7 @@ export const reportService = {
         { method: "UPI", valuePaise: paymentAgg.upi },
         { method: "Card", valuePaise: paymentAgg.card },
       ],
-      loyalty: { stampsGiven, rewardsEarned, rewardsRedeemed, rewardsExpired },
+      loyalty: { stampsGiven, rewardsEarned, rewardsRedeemed, rewardsExpired, rewardsGivenValuePaise },
     });
   },
 
