@@ -15,6 +15,10 @@ import CheckoutPage from "@/pages/customer/CheckoutPage";
 import OrderStatusPage from "@/pages/customer/OrderStatusPage";
 import RewardsPage from "@/pages/customer/RewardsPage";
 import KitchenPage from "@/pages/kitchen/KitchenPage";
+import DashboardPage from "@/pages/admin/DashboardPage";
+import OrdersPage from "@/pages/admin/OrdersPage";
+import MenuItemsPage from "@/pages/admin/MenuItemsPage";
+import AvailabilityPage from "@/pages/admin/AvailabilityPage";
 
 /* Each screen below is replaced with its real page in the matching build step. */
 const customer = (title: string, step: string, description: string) => (
@@ -60,13 +64,10 @@ export default function App() {
                 </RoleGuard>
               }
             >
-              <Route index element={customer("Dashboard", "step 4", "Today's numbers and quick actions.")} />
-              <Route path="orders" element={customer("Orders", "step 4", "Search, filter and manage every order.")} />
-              <Route path="menu" element={customer("Menu items", "step 4", "Items, categories, prices and photos.")} />
-              <Route
-                path="availability"
-                element={customer("Today's availability", "step 4", "What is available and what has sold out.")}
-              />
+              <Route index element={<DashboardPage />} />
+              <Route path="orders" element={<OrdersPage />} />
+              <Route path="menu" element={<MenuItemsPage />} />
+              <Route path="availability" element={<AvailabilityPage />} />
               <Route
                 path="loyalty"
                 element={customer("Loyalty settings", "step 5", "Target, daily cap, expiry and reward rules.")}
