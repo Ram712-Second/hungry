@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Roll & Load">
+  <rect width="64" height="64" rx="14" fill="#F26B1D" />
+  <path d="M14 40c0-11 8-20 18-20s18 9 18 20" fill="#FFF3DC" />
+  <path d="M12 40h40a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4Z" fill="#FFD23F" />
+  <circle cx="24" cy="30" r="3" fill="#B5231A" />
+  <circle cx="34" cy="26" r="3" fill="#B5231A" />
+  <circle cx="42" cy="31" r="3" fill="#B5231A" />
+</svg>

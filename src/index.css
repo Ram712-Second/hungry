@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* ---- Brand tokens (section 13) ---- */
+    /* Primary orange #F26B1D */
+    --brand: 22 89% 53%;
+    --brand-foreground: 0 0% 100%;
+    --brand-orange: 22 89% 53%;
+    /* Accent yellow #FFD23F */
+    --accent-yellow: 46 100% 62%;
+    --accent-yellow-foreground: 23 15% 11%;
+    /* Deep red #B5231A */
+    --deep-red: 4 75% 41%;
+    --deep-red-foreground: 0 0% 100%;
+    /* Dark brown #1F1A17 */
+    --dark-brown: 23 15% 11%;
+    --dark-brown-foreground: 39 100% 93%;
+    /* Cream #FFF3DC */
+    --cream: 39 100% 93%;
+
+    /* ---- shadcn semantic tokens ---- */
+    --background: 39 100% 98%;
+    --foreground: 23 15% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 23 15% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 23 15% 11%;
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-foreground);
+    --secondary: 39 60% 94%;
+    --secondary-foreground: 23 15% 11%;
+    --muted: 39 30% 94%;
+    --muted-foreground: 23 10% 42%;
+    --accent: 46 100% 62%;
+    --accent-foreground: 23 15% 11%;
+    --destructive: var(--deep-red);
+    --destructive-foreground: 0 0% 100%;
+    --border: 30 20% 88%;
+    --input: 30 20% 88%;
+    --ring: var(--brand);
+    --radius: 0.75rem;
+
+    /* ---- Status colors ---- */
+    --status-new: 22 89% 53%;       /* paid / new = orange */
+    --status-preparing: 46 100% 55%; /* preparing = yellow */
+    --status-ready: 142 60% 38%;     /* ready = green */
+    --status-collected: 23 10% 55%;  /* collected = grey */
+    --status-cancelled: 4 75% 45%;   /* cancelled / refunded = red */
+  }
+
+  .dark {
+    --background: 23 15% 8%;
+    --foreground: 39 60% 95%;
+    --card: 23 14% 12%;
+    --card-foreground: 39 60% 95%;
+    --popover: 23 14% 12%;
+    --popover-foreground: 39 60% 95%;
+    --primary: var(--brand);
+    --primary-foreground: 0 0% 100%;
+    --secondary: 23 12% 18%;
+    --secondary-foreground: 39 60% 95%;
+    --muted: 23 12% 18%;
+    --muted-foreground: 39 15% 68%;
+    --accent: 46 90% 55%;
+    --accent-foreground: 23 15% 11%;
+    --destructive: 4 65% 42%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 23 12% 22%;
+    --input: 23 12% 22%;
+    --ring: var(--brand);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  }
+  /* Customer pages: 16px minimum body text / inputs (avoids iOS zoom) */
+  .customer-shell {
+    font-size: 16px;
+  }
+  .customer-shell input,
+  .customer-shell select,
+  .customer-shell textarea {
+    font-size: 16px;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* Hide scrollbar for horizontal scroll rails */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
