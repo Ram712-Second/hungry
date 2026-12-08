@@ -84,8 +84,8 @@ export function StaffDialog({ open, onOpenChange, staff, businessId, onSaved }: 
           <DialogTitle>{staff ? "Edit staff member" : "Add staff member"}</DialogTitle>
           <DialogDescription>
             {staff
-              ? "Update the name, email or role for this team member."
-              : "They sign in with the demo kitchen password to use the kitchen screen."}
+              ? "Update the name or role for this team member."
+              : "They receive an email invite and sign in to use the kitchen screen."}
           </DialogDescription>
         </DialogHeader>
 
@@ -97,15 +97,24 @@ export function StaffDialog({ open, onOpenChange, staff, businessId, onSaved }: 
             <Input id="staff-email" type="email" autoComplete="off" {...register("email")} />
           </FormField>
           <FormField label="Role" htmlFor="staff-role" hint="Owners see every admin page; staff see the kitchen screen.">
-            <Select value={watch("role")} onValueChange={(value) => setValue("role", value as FormValues["role"])}>
+            <Select
+              value={watch("role")}
+              onValueChange={(value) => setValue("role", value as FormValues["role"])}
+              disabled={staff?.role === "owner" || !staff}
+            >
               <SelectTrigger id="staff-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="staff">Staff (kitchen)</SelectItem>
-                <SelectItem value="owner">Owner (admin)</SelectItem>
+                {staff?.role === "owner" ? <SelectItem value="owner">Owner (admin)</SelectItem> : null}
               </SelectContent>
             </Select>
+            {!staff ? (
+              <p className="text-xs text-muted-foreground">
+                New team members are always kitchen staff. Owners are invited from the superadmin panel.
+              </p>
+            ) : null}
           </FormField>
 
           <DialogFooter className="gap-2 sm:gap-2">

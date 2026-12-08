@@ -6,7 +6,6 @@ import { z } from "zod";
 import { Eye, EyeOff, Loader2, LogIn, Mail, Moon, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -25,7 +24,8 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { useAuth } from "@/context/AuthContext";
-import { BRAND, DEMO_CREDENTIALS, ROLE_HOME } from "@/lib/constants";
+import { supabase } from "@/lib/supabase";
+import { BRAND, ROLE_HOME } from "@/lib/constants";
 import { useTheme } from "@/components/shared/ThemeProvider";
 
 const loginSchema = z.object({
@@ -102,7 +102,7 @@ export default function LoginPage() {
           </h2>
           <p className="text-sm text-cream/70">
             Scan-to-order QR menus, live kitchen tickets, loyalty cards and daily sales — all in one
-            place. This is a frontend demo running on dummy data.
+            place.
           </p>
           <ul className="space-y-1.5 text-sm text-cream/80">
             <li>• Customer menu with no login, just a phone number</li>
@@ -111,7 +111,7 @@ export default function LoginPage() {
           </ul>
         </div>
         <p className="text-xs text-cream/50">
-          Demo build · no real payments · dummy logins only
+          Secure staff access · Razorpay payments · live orders
         </p>
       </div>
 
@@ -212,33 +212,6 @@ export default function LoginPage() {
             </form>
           </Form>
 
-          {/* DEMO ONLY — remove this box when real auth is connected. */}
-          <Card className="border-dashed">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Demo logins</CardTitle>
-              <CardDescription className="text-xs">
-                Tap to fill. For the demo only — remove before launch.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {DEMO_CREDENTIALS.map((cred) => (
-                <button
-                  key={cred.email}
-                  type="button"
-                  onClick={() => {
-                    form.setValue("email", cred.email, { shouldValidate: true });
-                    form.setValue("password", cred.password, { shouldValidate: true });
-                    form.clearErrors("root");
-                  }}
-                  className="flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs transition-colors hover:border-brand hover:bg-brand/5"
-                >
-                  <span className="font-medium">{cred.role}</span>
-                  <span className="truncate text-muted-foreground">{cred.email}</span>
-                </button>
-              ))}
-            </CardContent>
-          </Card>
-
           <p className="text-center text-xs text-muted-foreground">
             By signing in you agree to our{" "}
             <a href="/terms" className="underline underline-offset-2">
@@ -258,8 +231,7 @@ export default function LoginPage() {
           <DialogHeader>
             <DialogTitle>Reset your password</DialogTitle>
             <DialogDescription>
-              Enter your email and we'll send a reset link. This is a demo, so no email is actually
-              sent.
+              Enter your email and we'll send a secure reset link.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -272,16 +244,22 @@ export default function LoginPage() {
           </div>
           <DialogFooter>
             <Button
-              onClick={() => {
+              onClick={async () => {
                 const email = forgotEmail.trim();
                 if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                   toast.error("Enter a valid email address first.");
                   return;
                 }
-                setForgotOpen(false);
-                toast.success(`Link sent to ${email}`, {
-                  description: "Demo only — no email is actually sent.",
-                });
+                try {
+                  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: `${window.location.origin}/login`,
+                  });
+                  if (error) throw error;
+                  setForgotOpen(false);
+                  toast.success(`Reset link sent to ${email}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "We couldn't send the link.");
+                }
               }}
             >
               <Mail className="h-4 w-4" />

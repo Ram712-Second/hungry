@@ -1,6 +1,6 @@
 /**
- * Brand + demo constants (section 3 & 13).
- * Everything here is dummy and must be removed before launch.
+ * Brand tokens and safe, non-secret app constants.
+ * Staff credentials and customer OTPs are never stored in the frontend.
  */
 
 export const BRAND = {
@@ -14,38 +14,7 @@ export const BRAND = {
   cream: "#FFF3DC",
 } as const;
 
-/** DEMO ONLY — remove the demo box and these credentials before launch. */
-export const DEMO_CREDENTIALS = [
-  {
-    role: "Superadmin",
-    email: "superadmin@rollandload.test",
-    password: "Super@123",
-    landsOn: "/super",
-  },
-  {
-    role: "Owner",
-    email: "owner@rollandload.test",
-    password: "Owner@123",
-    landsOn: "/admin",
-  },
-  {
-    role: "Kitchen staff",
-    email: "kitchen@rollandload.test",
-    password: "Kitchen@123",
-    landsOn: "/kitchen",
-  },
-] as const;
-
-/** DEMO ONLY — dummy OTP accepted for any phone number. */
-export const DUMMY_OTP = "123456";
-
-/** DEMO ONLY — dummy customer phone fixtures. */
-export const DEMO_PHONES = [
-  { phone: "9000000001", situation: "New customer, 0 of 7" },
-  { phone: "9876543210", situation: "5 of 7 stamps, no reward yet" },
-  { phone: "9123456780", situation: "Has 1 free shawarma reward (expires in 40 days)" },
-] as const;
-
+/** Role → landing page after sign-in. */
 export const ROLE_HOME: Record<string, string> = {
   superadmin: "/super",
   owner: "/admin",

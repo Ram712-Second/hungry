@@ -16,6 +16,20 @@ interface OrderTimelineProps {
 
 /** Vertical Paid → Preparing → Ready → Collected timeline. */
 export function OrderTimeline({ status, className }: OrderTimelineProps) {
+  if (status === "pending_payment") {
+    return (
+      <div
+        className={cn(
+          "flex items-center gap-3 rounded-lg border border-yellow-accent/50 bg-yellow-accent/15 px-4 py-3 text-sm text-brown",
+          className,
+        )}
+      >
+        <span className="h-2 w-2 animate-pulse rounded-full bg-brand" />
+        <span>Waiting for the payment confirmation. This page updates automatically.</span>
+      </div>
+    );
+  }
+
   if (status === "cancelled" || status === "refunded") {
     return (
       <div

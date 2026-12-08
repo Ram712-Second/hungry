@@ -279,7 +279,7 @@ export default function OrdersPage() {
                 View details
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={order.status === "cancelled" || order.status === "refunded"}
+                disabled={["cancelled", "refunded", "collected"].includes(order.status)}
                 onSelect={() => setConfirm({ kind: "cancel", order })}
               >
                 <XCircle className="h-4 w-4" />

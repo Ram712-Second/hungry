@@ -5,11 +5,11 @@ import {
   Bell,
   ChefHat,
   LogOut,
-  Plus,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import type { Order, OrderStatus } from "@/types";
+import { supabase } from "@/lib/supabase";
 import { orderService } from "@/services/orderService";
 import { businessService } from "@/services/businessService";
 import { activeBusinessId, activeOutletId, outletName } from "@/services/context";
@@ -85,7 +85,6 @@ export default function KitchenPage() {
   const [savingAccepting, setSavingAccepting] = useState(false);
   const [muted, setMuted] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [simulating, setSimulating] = useState(false);
   const [now, setNow] = useState(() => new Date());
 
   const mutedRef = useRef(muted);
@@ -151,6 +150,21 @@ export default function KitchenPage() {
     return () => clearInterval(timer);
   }, [load]);
 
+  // Realtime: paid orders appear immediately; polling remains as a fallback.
+  useEffect(() => {
+    const channel = supabase
+      .channel(`kitchen-orders-${outletId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "orders", filter: `outlet_id=eq.${outletId}` },
+        () => void load(true),
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [outletId, load]);
+
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
@@ -193,22 +207,6 @@ export default function KitchenPage() {
       toast.error(errorMessage(err));
     } finally {
       setSavingAccepting(false);
-    }
-  };
-
-  const simulate = async () => {
-    setSimulating(true);
-    try {
-      const order = await orderService.simulateOrder(outletId);
-      seenIds.current.add(order.id);
-      setOrders((prev) => [...prev, order]);
-      if (!mutedRef.current) playBeep();
-      toast.success(`New demo order #${order.tokenNumber}`);
-      void load(true);
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setSimulating(false);
     }
   };
 
@@ -277,9 +275,9 @@ export default function KitchenPage() {
               <Bell className="h-4 w-4" />
               Test sound
             </Button>
-            <Button size="sm" className="h-11" onClick={() => void simulate()} disabled={simulating}>
-              <Plus className="h-4 w-4" />
-              Simulate new order
+            <Button size="sm" className="h-11" onClick={() => playBeep()}>
+              <Bell className="h-4 w-4" />
+              Test sound
             </Button>
             <Button variant="ghost" size="sm" className="h-11" onClick={() => void signOut()}>
               <LogOut className="h-4 w-4" />

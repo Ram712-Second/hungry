@@ -27,6 +27,9 @@ const schema = z.object({
     .string()
     .trim()
     .regex(/^[a-z0-9-]+$/, "Use lowercase letters, numbers and dashes"),
+  ownerEmail: z.string().trim().email("Enter a valid owner email").or(z.literal("")),
+  ownerName: z.string().trim().optional(),
+  outletName: z.string().trim().optional(),
   brandColor: z.string(),
   planId: z.string().min(1, "Pick a plan"),
   status: z.enum(["pending", "active", "suspended"]),
@@ -58,6 +61,9 @@ export function BusinessDialog({ open, onOpenChange, business, plans, onSaved }:
     defaultValues: {
       name: "",
       slug: "",
+      ownerEmail: "",
+      ownerName: "",
+      outletName: "",
       brandColor: "#F26B1D",
       planId: plans[0]?.id ?? "plan_free",
       status: "pending",
@@ -69,6 +75,9 @@ export function BusinessDialog({ open, onOpenChange, business, plans, onSaved }:
     reset({
       name: business?.name ?? "",
       slug: business?.slug ?? "",
+      ownerEmail: business?.ownerEmail ?? "",
+      ownerName: business?.ownerName ?? "",
+      outletName: business?.outletName ?? "",
       brandColor: business?.brandColor ?? "#F26B1D",
       planId: business?.planId ?? plans[0]?.id ?? "plan_free",
       status: business?.status ?? "pending",
@@ -78,6 +87,10 @@ export function BusinessDialog({ open, onOpenChange, business, plans, onSaved }:
 
   const submit = async (values: FormValues) => {
     try {
+      if (!business && !values.ownerEmail) {
+        toast.error("Enter the owner's email so they can sign in.");
+        return;
+      }
       const payload: Business = {
         id: business?.id ?? `b_${randomId()}`,
         name: values.name,
@@ -91,7 +104,10 @@ export function BusinessDialog({ open, onOpenChange, business, plans, onSaved }:
         planId: values.planId,
         highlight: business?.highlight ?? "",
         createdAt: business?.createdAt ?? new Date().toISOString(),
-        featureFlags: business?.featureFlags ?? { loyalty: false, customBranding: false, reports: false },
+        featureFlags: business?.featureFlags ?? { loyalty: true, customBranding: true, reports: true },
+        ownerEmail: values.ownerEmail || business?.ownerEmail,
+        ownerName: values.ownerName || business?.ownerName,
+        outletName: values.outletName || business?.outletName,
       };
       await superService.saveBusiness(payload);
       toast.success(business ? "Business updated" : "Business added");
@@ -120,6 +136,31 @@ export function BusinessDialog({ open, onOpenChange, business, plans, onSaved }:
           <FormField label="Slug" htmlFor="biz-slug" required error={errors.slug?.message} hint="Lowercase letters, numbers and dashes.">
             <Input id="biz-slug" className="font-mono" autoComplete="off" {...register("slug")} />
           </FormField>
+
+          {!business ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                label="Owner email"
+                htmlFor="biz-owner-email"
+                required
+                error={errors.ownerEmail?.message}
+                hint="They receive a sign-in invite."
+              >
+                <Input id="biz-owner-email" type="email" autoComplete="off" {...register("ownerEmail")} />
+              </FormField>
+              <FormField label="Owner name" htmlFor="biz-owner-name" error={errors.ownerName?.message}>
+                <Input id="biz-owner-name" autoComplete="off" {...register("ownerName")} />
+              </FormField>
+              <FormField
+                label="First outlet name"
+                htmlFor="biz-outlet"
+                hint="Defaults to “<business> Truck”."
+                error={errors.outletName?.message}
+              >
+                <Input id="biz-outlet" autoComplete="off" {...register("outletName")} />
+              </FormField>
+            </div>
+          ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="Plan" htmlFor="biz-plan" required error={errors.planId?.message}>

@@ -1,10 +1,13 @@
 import type { StaffRole } from "@/types";
-import { db } from "@/mock/db";
-import { fail, withDelay, withMutation } from "./api";
+import { supabase } from "@/lib/supabase";
 
 /**
- * authService — dummy logins. No real tokens, no real credentials.
- * Replaced by Supabase auth later; the pages only ever see a Session.
+ * authService — real Supabase Auth (section 20).
+ *
+ * Sign in / sign out happen against Supabase; the role and business come from
+ * the matching `profiles` row. The pages only ever see a Session, exactly as
+ * before. `currentUser()` stays synchronous by reading a small module cache
+ * that `restore()` fills during app start.
  */
 
 export interface Session {
@@ -15,71 +18,92 @@ export interface Session {
   businessId: string | null;
 }
 
-const SESSION_KEY = "rl.session.v2";
-
-/** DEMO ONLY — dummy passwords keyed by email. Remove with real auth. */
-const DUMMY_PASSWORDS: Record<string, string> = {
-  "superadmin@rollandload.test": "Super@123",
-  "owner@rollandload.test": "Owner@123",
-  "kitchen@rollandload.test": "Kitchen@123",
-  "sunita@rollandload.test": "Kitchen@123",
-  "farhan@rollandload.test": "Kitchen@123",
-  "divya@wraprepublic.test": "Owner@123",
-  "karan@tacoloco.test": "Owner@123",
-};
-
-function readSession(): Session | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as Session) : null;
-  } catch {
-    return null;
-  }
+interface ProfileRow {
+  role: StaffRole;
+  business_id: string | null;
+  full_name: string | null;
+  email: string | null;
+  is_active: boolean;
 }
 
-function writeSession(session: Session | null) {
-  try {
-    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    else localStorage.removeItem(SESSION_KEY);
-  } catch {
-    /* ignore storage errors in the demo */
+let cached: Session | null = null;
+
+async function buildSession(userId: string, fallbackEmail: string): Promise<Session> {
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("role, business_id, full_name, email, is_active")
+    .eq("id", userId)
+    .maybeSingle<ProfileRow>();
+  if (error) throw new Error(error.message);
+  if (!profile) {
+    throw new Error("Your account isn't set up yet. Please ask your admin to add you.");
   }
+  if (!profile.is_active) {
+    throw new Error("This account has been deactivated. Ask your owner to re-enable it.");
+  }
+
+  const email = profile.email ?? fallbackEmail;
+  return {
+    userId,
+    name: profile.full_name?.trim() || email.split("@")[0] || "User",
+    email,
+    role: profile.role,
+    businessId: profile.business_id,
+  };
+}
+
+function authMessage(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes("invalid login")) return "We couldn't find an account with those details.";
+  if (lower.includes("email not confirmed")) {
+    return "Please confirm your email address before signing in.";
+  }
+  if (lower.includes("rate") || lower.includes("too many")) {
+    return "Too many attempts. Please wait a moment and try again.";
+  }
+  return message;
 }
 
 export const authService = {
   async login(email: string, password: string): Promise<Session> {
-    const normalized = email.trim().toLowerCase();
-    const staff = db.staff.find((s) => s.email.toLowerCase() === normalized);
-    const expected = DUMMY_PASSWORDS[normalized];
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) throw new Error(authMessage(error.message));
 
-    await withMutation(null);
-    if (!staff || !expected) {
-      fail("We couldn't find an account with those details.");
+    try {
+      cached = await buildSession(data.user.id, data.user.email ?? email);
+    } catch (profileError) {
+      // A valid Supabase user with no usable profile must not stay signed in.
+      await supabase.auth.signOut();
+      cached = null;
+      throw profileError;
     }
-    if (expected !== password) {
-      fail("That password doesn't match. Please try again.");
-    }
-    if (!staff.active) {
-      fail("This account has been deactivated. Ask your owner to re-enable it.");
-    }
-
-    const session: Session = {
-      userId: staff.id,
-      name: staff.name,
-      email: staff.email,
-      role: staff.role,
-      businessId: staff.businessId,
-    };
-    writeSession(session);
-    return session;
+    return cached;
   },
 
   async logout(): Promise<void> {
-    writeSession(null);
-    await withDelay(null, 120);
+    cached = null;
+    await supabase.auth.signOut();
   },
 
   currentUser(): Session | null {
-    return readSession();
+    return cached;
+  },
+
+  /** Restores the session on app start from the persisted Supabase token. */
+  async restore(): Promise<Session | null> {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      cached = null;
+      return null;
+    }
+    try {
+      cached = await buildSession(data.session.user.id, data.session.user.email ?? "");
+    } catch {
+      cached = null;
+    }
+    return cached;
   },
 };

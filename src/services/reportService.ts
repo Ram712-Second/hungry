@@ -1,8 +1,8 @@
 import type { DashboardStats, Order, SalesReport } from "@/types";
-import { db } from "@/mock/db";
+import { supabase } from "@/lib/supabase";
 import { addDays, todayISO } from "@/lib/helpers";
-import { withDelay } from "./api";
 import { activeBusinessId } from "./context";
+import { throwIfError } from "./backend";
 
 export interface DateRange {
   from: Date;
@@ -17,191 +17,261 @@ export function rangeFromPreset(preset: "today" | "7d" | "30d"): DateRange {
   return { from: addDays(to, -29), to, label: "Last 30 days" };
 }
 
-function startOfDay(d: Date): Date {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  return copy;
+interface SalesDayRow {
+  day: string;
+  orders: number;
+  sales_paise: number;
 }
 
-function endOfDay(d: Date): Date {
-  const copy = new Date(d);
-  copy.setHours(23, 59, 59, 999);
-  return copy;
+interface TopItemRow {
+  name: string;
+  units: number;
+  sales_paise: number;
 }
 
-/** A "sale" is a paid order that was not cancelled or refunded. */
-function isSale(order: Order): boolean {
-  return Boolean(order.paidAt) && order.status !== "cancelled" && order.status !== "refunded" && order.status !== "pending_payment";
+interface PaymentMethodRow {
+  method: string;
+  orders: number;
+  sales_paise: number;
 }
 
-function ordersIn(range: DateRange, businessId: string): Order[] {
-  const from = startOfDay(range.from).getTime();
-  const to = endOfDay(range.to).getTime();
-  return db.orders.filter((o) => {
-    if (o.businessId !== businessId) return false;
-    const at = new Date(o.createdAt).getTime();
-    return at >= from && at <= to;
-  });
+interface OrdersPerHourRow {
+  hour: number;
+  orders: number;
 }
 
-function sumSales(orders: Order[]): number {
-  return orders.filter(isSale).reduce((sum, o) => sum + o.totalPaise, 0);
+interface LoyaltyRow {
+  stamps_given: number;
+  rewards_earned: number;
+  rewards_redeemed: number;
+  rewards_expired: number;
+  rewards_given_value_paise: number;
 }
 
-function itemsWise(orders: Order[]): { name: string; units: number; salesPaise: number }[] {
-  const map = new Map<string, { name: string; units: number; salesPaise: number }>();
-  orders.filter(isSale).forEach((o) => {
-    o.items.forEach((line) => {
-      const entry = map.get(line.itemId) ?? { name: line.nameSnapshot, units: 0, salesPaise: 0 };
-      entry.units += line.quantity;
-      entry.salesPaise += line.unitPricePaise * line.quantity;
-      map.set(line.itemId, entry);
-    });
-  });
-  return [...map.values()].sort((a, b) => b.units - a.units);
+function dayLabel(value: string): string {
+  const date = new Date(`${value}T00:00:00+05:30`);
+  return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short" });
+}
+
+function shortDateLabel(value: string): string {
+  const date = new Date(`${value}T00:00:00+05:30`);
+  return date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+}
+
+function hourLabel(hour: number): string {
+  const suffix = hour < 12 ? "am" : "pm";
+  const display = hour % 12 === 0 ? 12 : hour % 12;
+  return `${display}${suffix}`;
+}
+
+function rangeDates(range: DateRange): { from: string; to: string } {
+  return { from: todayISO(range.from), to: todayISO(range.to) };
+}
+
+function eachDate(from: string, to: string): string[] {
+  const dates: string[] = [];
+  // Build the list in UTC so adding a day never shifts the calendar date.
+  let cursor = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  // Guard against an invalid range.
+  if (Number.isNaN(cursor.getTime()) || Number.isNaN(end.getTime())) return dates;
+  while (cursor.getTime() <= end.getTime()) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor = new Date(cursor.getTime() + 24 * 60 * 60 * 1000);
+  }
+  return dates;
+}
+
+async function salesByDay(from: string, to: string): Promise<SalesDayRow[]> {
+  const { data, error } = await supabase.rpc("report_sales_by_day", { p_from: from, p_to: to });
+  throwIfError(error);
+  return (data ?? []) as SalesDayRow[];
+}
+
+async function topItems(from: string, to: string): Promise<TopItemRow[]> {
+  const { data, error } = await supabase.rpc("report_top_items", { p_from: from, p_to: to });
+  throwIfError(error);
+  return (data ?? []) as TopItemRow[];
+}
+
+async function paymentMethods(from: string, to: string): Promise<PaymentMethodRow[]> {
+  const { data, error } = await supabase.rpc("report_payment_methods", { p_from: from, p_to: to });
+  throwIfError(error);
+  return (data ?? []) as PaymentMethodRow[];
+}
+
+async function loyaltySummary(from: string, to: string): Promise<LoyaltyRow> {
+  const { data, error } = await supabase.rpc("report_loyalty", { p_from: from, p_to: to });
+  throwIfError(error);
+  const rows = (data ?? []) as LoyaltyRow[];
+  return (
+    rows[0] ?? {
+      stamps_given: 0,
+      rewards_earned: 0,
+      rewards_redeemed: 0,
+      rewards_expired: 0,
+      rewards_given_value_paise: 0,
+    }
+  );
+}
+
+async function loyaltyUnits(from: string, to: string): Promise<number> {
+  const { data, error } = await supabase.rpc("report_loyalty_units", { p_from: from, p_to: to });
+  throwIfError(error);
+  return Number(data ?? 0);
+}
+
+function paymentSplit(rows: PaymentMethodRow[]): { method: string; valuePaise: number }[] {
+  const labels: Record<string, string> = { upi: "UPI", card: "Card", cash: "Cash", unknown: "Other" };
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const key = row.method in labels ? row.method : "unknown";
+    totals.set(key, (totals.get(key) ?? 0) + Number(row.sales_paise));
+  }
+  const order = ["upi", "card", "cash", "unknown"];
+  const result = order
+    .filter((key) => totals.has(key) || key === "upi" || key === "card")
+    .map((key) => ({ method: labels[key], valuePaise: totals.get(key) ?? 0 }));
+  return result.length ? result : [{ method: "UPI", valuePaise: 0 }];
 }
 
 export const reportService = {
   async getDashboard(range: DateRange = rangeFromPreset("7d")): Promise<DashboardStats> {
-    const businessId = activeBusinessId();
+    const { from, to } = rangeDates(range);
     const today = todayISO();
-    const todayOrders = db.orders.filter(
-      (o) => o.businessId === businessId && o.orderDate === today && isSale(o),
-    );
 
-    const salesTodayPaise = sumSales(todayOrders);
-    const ordersToday = todayOrders.length;
-    const shawarmasSold = todayOrders.reduce(
-      (sum, o) => sum + o.items.filter((i) => i.countsForLoyalty).reduce((s, i) => s + i.quantity, 0),
-      0,
-    );
-    const freeItemsToday = todayOrders.flatMap((o) => o.items.filter((i) => i.isFreeReward));
-    const rewardsRedeemedToday = freeItemsToday.length;
-    const rewardsGivenTodayPaise = todayOrders.reduce((sum, o) => sum + o.discountPaise, 0);
+    const [rangeSales, todaySales, rangeItems, methods, todayLoyalty, todayUnits] = await Promise.all([
+      salesByDay(from, to),
+      salesByDay(today, today),
+      topItems(from, to),
+      paymentMethods(from, to),
+      loyaltySummary(today, today),
+      loyaltyUnits(today, today),
+    ]);
 
-    const weekOrders = ordersIn(range, businessId).filter(isSale);
-    const weekItems = itemsWise(weekOrders);
+    const todayRow = todaySales[0];
+    const ordersToday = todayRow?.orders ?? 0;
+    const salesTodayPaise = Number(todayRow?.sales_paise ?? 0);
+    const salesMap = new Map(rangeSales.map((row) => [row.day, row]));
 
-    const paymentAgg = { upi: 0, card: 0, cash: 0 };
-    weekOrders.forEach((o) => {
-      paymentAgg[o.paymentMethod] += o.totalPaise;
-    });
-
-    const salesLast7Days = Array.from({ length: 7 }, (_, index) => {
-      const day = addDays(new Date(), -(6 - index));
-      const date = todayISO(day);
-      const dayOrders = db.orders.filter(
-        (o) => o.businessId === businessId && o.orderDate === date && isSale(o),
-      );
+    const salesLast7Days = eachDate(from, to).slice(-7).map((date) => {
+      const row = salesMap.get(date);
       return {
         date,
-        label: day.toLocaleDateString("en-IN", { weekday: "short" }),
-        salesPaise: dayOrders.reduce((s, o) => s + o.totalPaise, 0),
-        orders: dayOrders.length,
+        label: dayLabel(date),
+        salesPaise: Number(row?.sales_paise ?? 0),
+        orders: row?.orders ?? 0,
       };
     });
 
-    const result: DashboardStats = {
+    return {
       ordersToday,
       salesTodayPaise,
-      shawarmasSold,
-      rewardsRedeemedToday,
+      shawarmasSold: todayUnits,
+      rewardsRedeemedToday: todayLoyalty.rewards_redeemed,
       averageOrderValuePaise: ordersToday ? Math.round(salesTodayPaise / ordersToday) : 0,
-      bestSeller: weekItems[0]?.name ?? "—",
-      paymentSplit: [
-        { method: "UPI", valuePaise: paymentAgg.upi },
-        { method: "Card", valuePaise: paymentAgg.card },
-      ],
-      rewardsGivenTodayPaise,
-      rewardsGivenTodayCount: rewardsRedeemedToday,
+      bestSeller: rangeItems[0]?.name ?? "—",
+      paymentSplit: paymentSplit(methods),
+      rewardsGivenTodayPaise: Number(todayLoyalty.rewards_given_value_paise),
+      rewardsGivenTodayCount: todayLoyalty.rewards_redeemed,
       salesLast7Days,
-      topItems: weekItems.slice(0, 5),
+      topItems: rangeItems.slice(0, 5).map((row) => ({
+        name: row.name,
+        units: row.units,
+        salesPaise: Number(row.sales_paise),
+      })),
     };
-    return withDelay(result);
   },
 
   async getSalesReport(range: DateRange): Promise<SalesReport> {
-    const businessId = activeBusinessId();
-    const orders = ordersIn(range, businessId);
-    const salesOrders = orders.filter(isSale);
-    const totalSalesPaise = salesOrders.reduce((s, o) => s + o.totalPaise, 0);
-
-    const spanDays = Math.max(
-      1,
-      Math.round((endOfDay(range.to).getTime() - startOfDay(range.from).getTime()) / 86400000),
-    );
-    const previousRange: DateRange = {
+    const { from, to } = rangeDates(range);
+    const spanDays = Math.max(1, eachDate(from, to).length);
+    const previous = rangeDates({
+      ...range,
       from: addDays(range.from, -spanDays),
       to: addDays(range.to, -spanDays),
-      label: "Previous period",
-    };
-    const previousTotalSalesPaise = sumSales(ordersIn(previousRange, businessId));
+    });
 
-    const salesPerDay = Array.from({ length: spanDays }, (_, index) => {
-      const day = addDays(range.from, index);
-      const date = todayISO(day);
-      const dayOrders = salesOrders.filter((o) => o.orderDate === date);
+    const [sales, top, methods, loyalty, hourly, previousSales] = await Promise.all([
+      salesByDay(from, to),
+      topItems(from, to),
+      paymentMethods(from, to),
+      loyaltySummary(from, to),
+      supabase.rpc("report_orders_per_hour", { p_from: from, p_to: to }),
+      salesByDay(previous.from, previous.to),
+    ]);
+    throwIfError(hourly.error);
+
+    const salesMap = new Map(sales.map((row) => [row.day, row]));
+    const salesPerDay = eachDate(from, to).map((date) => {
+      const row = salesMap.get(date);
       return {
         date,
-        label: day.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
-        salesPaise: dayOrders.reduce((s, o) => s + o.totalPaise, 0),
-        orders: dayOrders.length,
+        label: shortDateLabel(date),
+        salesPaise: Number(row?.sales_paise ?? 0),
+        orders: row?.orders ?? 0,
       };
     });
 
-    const hourBuckets = new Map<number, number>();
-    salesOrders.forEach((o) => {
-      const hour = new Date(o.createdAt).getHours();
-      hourBuckets.set(hour, (hourBuckets.get(hour) ?? 0) + 1);
-    });
-    const ordersPerHour = Array.from({ length: 14 }, (_, i) => {
-      const hour = i + 9; // 9am to 10pm
-      const label = `${hour % 12 === 0 ? 12 : hour % 12}${hour < 12 ? "am" : "pm"}`;
-      return { hour: label, orders: hourBuckets.get(hour) ?? 0 };
-    });
+    const totalSalesPaise = sales.reduce((sum, row) => sum + Number(row.sales_paise), 0);
+    const orders = sales.reduce((sum, row) => sum + row.orders, 0);
+    const previousTotalSalesPaise = previousSales.reduce((sum, row) => sum + Number(row.sales_paise), 0);
 
-    const paymentAgg = { upi: 0, card: 0, cash: 0 };
-    salesOrders.forEach((o) => {
-      paymentAgg[o.paymentMethod] += o.totalPaise;
+    const hourMap = new Map(((hourly.data ?? []) as OrdersPerHourRow[]).map((row) => [row.hour, row.orders]));
+    const ordersPerHour = Array.from({ length: 14 }, (_, index) => {
+      const hour = index + 9; // 9am to 10pm
+      return { hour: hourLabel(hour), orders: hourMap.get(hour) ?? 0 };
     });
 
-    const stampsGiven = salesOrders.reduce((s, o) => s + (o.stampsEarned ?? 0), 0);
-    const rewardsRedeemed = salesOrders.filter((o) => o.items.some((i) => i.isFreeReward)).length;
-    const rewardsExpired = db.loyaltyRewards.filter((r) => r.status === "expired").length;
-    const rewardsEarned = db.loyaltyRewards.filter(
-      (r) => new Date(r.earnedAt).getTime() >= startOfDay(range.from).getTime(),
-    ).length;
-    const rewardsGivenValuePaise = salesOrders.reduce((s, o) => s + o.discountPaise, 0);
-
-    return withDelay({
+    return {
       rangeLabel: range.label,
       totalSalesPaise,
-      orders: salesOrders.length,
-      averageOrderValuePaise: salesOrders.length ? Math.round(totalSalesPaise / salesOrders.length) : 0,
+      orders,
+      averageOrderValuePaise: orders ? Math.round(totalSalesPaise / orders) : 0,
       previousTotalSalesPaise,
       salesPerDay,
       ordersPerHour,
-      itemsWise: itemsWise(salesOrders),
-      paymentMethods: [
-        { method: "UPI", valuePaise: paymentAgg.upi },
-        { method: "Card", valuePaise: paymentAgg.card },
-      ],
-      loyalty: { stampsGiven, rewardsEarned, rewardsRedeemed, rewardsExpired, rewardsGivenValuePaise },
-    });
+      itemsWise: top.map((row) => ({
+        name: row.name,
+        units: row.units,
+        salesPaise: Number(row.sales_paise),
+      })),
+      paymentMethods: paymentSplit(methods),
+      loyalty: {
+        stampsGiven: loyalty.stamps_given,
+        rewardsEarned: loyalty.rewards_earned,
+        rewardsRedeemed: loyalty.rewards_redeemed,
+        rewardsExpired: loyalty.rewards_expired,
+        rewardsGivenValuePaise: Number(loyalty.rewards_given_value_paise),
+      },
+    };
   },
 
-  /** Availability page: units and sales per item for a given date. */
+  /** Availability page: units and sales per item for a given India date. */
   async getItemSales(date: string, businessId = activeBusinessId()) {
-    const rows = db.orders.filter((o) => o.businessId === businessId && o.orderDate === date && isSale(o));
+    const start = new Date(`${date}T00:00:00+05:30`).toISOString();
+    const end = new Date(`${date}T00:00:00+05:30`);
+    end.setDate(end.getDate() + 1);
+
+    const { data, error } = await supabase
+      .from("order_items")
+      .select("item_id, quantity, unit_price_paise, orders!inner(business_id, status, paid_at)")
+      .eq("business_id", businessId)
+      .in("orders.status", ["paid", "preparing", "ready", "collected"])
+      .gte("orders.paid_at", start)
+      .lt("orders.paid_at", end.toISOString());
+    throwIfError(error);
+
     const map = new Map<string, { units: number; salesPaise: number }>();
-    rows.forEach((o) =>
-      o.items.forEach((line) => {
-        const entry = map.get(line.itemId) ?? { units: 0, salesPaise: 0 };
-        entry.units += line.quantity;
-        entry.salesPaise += line.unitPricePaise * line.quantity;
-        map.set(line.itemId, entry);
-      }),
-    );
-    return withDelay(map);
+    for (const row of data ?? []) {
+      if (!row.item_id) continue;
+      const entry = map.get(row.item_id) ?? { units: 0, salesPaise: 0 };
+      entry.units += row.quantity ?? 0;
+      entry.salesPaise += (row.quantity ?? 0) * (row.unit_price_paise ?? 0);
+      map.set(row.item_id, entry);
+    }
+    return map;
   },
 };
+
+export type { Order };

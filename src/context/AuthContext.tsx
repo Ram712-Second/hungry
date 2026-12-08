@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { supabase } from "@/lib/supabase";
 import { authService, type Session } from "@/services/authService";
+import { primeContext } from "@/services/context";
 
 interface AuthContextValue {
   session: Session | null;
@@ -15,18 +17,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initializing, setInitializing] = useState(true);
 
   useEffect(() => {
-    setSession(authService.currentUser());
-    setInitializing(false);
+    let active = true;
+
+    (async () => {
+      const restored = await authService.restore();
+      if (restored?.businessId) {
+        await primeContext(restored.businessId).catch(() => undefined);
+      }
+      if (active) {
+        setSession(restored);
+        setInitializing(false);
+      }
+    })();
+
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") setSession(null);
+    });
+
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const next = await authService.login(email, password);
+    if (next.businessId) {
+      await primeContext(next.businessId).catch(() => undefined);
+    }
     setSession(next);
     return next;
   }, []);
 
   const logout = useCallback(async () => {
     await authService.logout();
+    await primeContext(null);
     setSession(null);
   }, []);
 

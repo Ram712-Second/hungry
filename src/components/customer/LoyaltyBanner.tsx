@@ -12,6 +12,8 @@ interface LoyaltyBannerProps {
   settings: LoyaltySettings;
   /** Saved phone; when present the banner checks progress automatically. */
   defaultPhone?: string;
+  /** Public outlet slug used by the loyalty lookup. */
+  outletSlug?: string;
   rewardsHref?: string;
 }
 
@@ -25,7 +27,7 @@ function ordinal(n: number): string {
  * Offer banner with a "Check my free shawarma" box. Looks up the saved phone
  * automatically so a returning customer sees their progress right away.
  */
-export function LoyaltyBanner({ settings, defaultPhone }: LoyaltyBannerProps) {
+export function LoyaltyBanner({ settings, defaultPhone, outletSlug }: LoyaltyBannerProps) {
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState(defaultPhone ?? "");
   const [loading, setLoading] = useState(false);
@@ -40,7 +42,7 @@ export function LoyaltyBanner({ settings, defaultPhone }: LoyaltyBannerProps) {
     setLoading(true);
     setError(null);
     try {
-      const result = await loyaltyService.lookup(value);
+      const result = await loyaltyService.lookup(value, outletSlug);
       setLookup(result);
     } catch (err) {
       setError(errorMessage(err));
@@ -78,7 +80,7 @@ export function LoyaltyBanner({ settings, defaultPhone }: LoyaltyBannerProps) {
       {found && lookup?.account ? (
         <div className="mt-3 rounded-lg bg-background/70 p-3">
           <p className="text-sm font-semibold">
-            Welcome back{lookup.customer ? `, ${lookup.customer.name}` : ""}!{" "}
+            Welcome back{lookup.customer?.name ? `, ${lookup.customer.name}` : ""}!{" "}
             <span className="text-brand">
               {lookup.account.stampsCurrent} of {settings.target} done
             </span>

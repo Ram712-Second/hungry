@@ -146,7 +146,7 @@ export default function MenuPage() {
           />
         ) : (
           <>
-            <LoyaltyBanner settings={menu.loyalty} defaultPhone={phone} />
+            <LoyaltyBanner settings={menu.loyalty} defaultPhone={phone} outletSlug={outletSlug} />
 
             <section className="space-y-3">
               <h2 className="font-heading text-lg font-semibold">{activeName}</h2>

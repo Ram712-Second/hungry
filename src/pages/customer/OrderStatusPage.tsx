@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckCircle2, Gift, PartyPopper, Phone, Receipt } from "lucide-react";
-import type { Order, OrderStatus } from "@/types";
+import type { Order } from "@/types";
 import type { LoyaltyLookup } from "@/services/loyaltyService";
 import { orderService } from "@/services/orderService";
 import { loyaltyService } from "@/services/loyaltyService";
@@ -18,12 +18,13 @@ import { BRAND } from "@/lib/constants";
 import { errorMessage, formatDate, formatTime } from "@/lib/helpers";
 import { formatINR } from "@/lib/format";
 
-/** DEMO only: statuses the page walks through so the timeline can be shown. */
-const ADVANCE: OrderStatus[] = ["paid", "preparing", "ready"];
+/** Statuses where polling can stop. */
+const TERMINAL = ["collected", "cancelled", "refunded"];
 
 /**
- * Order status (section 6.4): token number, live timeline (auto-advancing in
- * the demo), order lines, the loyalty result and a "ready to collect" message.
+ * Order status (section 6.4): token number, live timeline, order lines, the
+ * loyalty result and a "ready to collect" message. The page polls every 5
+ * seconds because customers have no login and therefore no Realtime channel.
  */
 export default function OrderStatusPage() {
   const { outletSlug = DEFAULT_OUTLET_SLUG, orderId = "" } = useParams();
@@ -31,42 +32,45 @@ export default function OrderStatusPage() {
   const [lookup, setLookup] = useState<LoyaltyLookup | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const lastLookupAt = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await orderService.getOrder(orderId);
-      setOrder(data);
-      void loyaltyService
-        .lookup(data.customerPhone)
-        .then(setLookup)
-        .catch(() => undefined);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [orderId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // DEMO: move the order forward every few seconds until it is Ready.
-  useEffect(() => {
-    if (!order) return;
-    const index = ADVANCE.indexOf(order.status);
-    if (index === -1 || index >= ADVANCE.length - 1) return;
-    const timer = setTimeout(async () => {
-      try {
-        setOrder(await orderService.updateStatus(order.id, ADVANCE[index + 1]));
-      } catch {
-        /* keep the current status if the demo tick fails */
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
       }
-    }, 6000);
-    return () => clearTimeout(timer);
-  }, [order]);
+      try {
+        const data = await orderService.getOrder(orderId);
+        setOrder(data);
+        // Loyalty changes only once payment is confirmed; refresh it at most
+        // every 30 seconds so the 5 second poll stays inside the rate limit.
+        if (data.customerPhone && Date.now() - lastLookupAt.current > 30_000) {
+          lastLookupAt.current = Date.now();
+          void loyaltyService
+            .lookup(data.customerPhone, outletSlug)
+            .then(setLookup)
+            .catch(() => undefined);
+        }
+      } catch (err) {
+        if (!silent) setError(errorMessage(err));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [orderId, outletSlug],
+  );
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // Live status: poll until the order reaches a terminal state.
+  useEffect(() => {
+    if (order && TERMINAL.includes(order.status)) return;
+    const timer = setInterval(() => void refresh(true), 5000);
+    return () => clearInterval(timer);
+  }, [refresh, order?.status]);
 
   const rewardEarned = useMemo(() => {
     if (!order?.paidAt || !lookup) return null;
@@ -85,14 +89,14 @@ export default function OrderStatusPage() {
 
   return (
     <CustomerShell
-      businessName={order ? businessName(order.businessId) : BRAND.name}
-      outletName={order ? outletName(order.outletId) : undefined}
+      businessName={order?.businessName ?? (order ? businessName(order.businessId) : BRAND.name)}
+      outletName={order?.outletName ?? (order ? outletName(order.outletId) : undefined)}
     >
       <div className="space-y-4 px-4 py-4">
         {loading ? (
           <LoadingSkeleton variant="list" count={5} />
         ) : error ? (
-          <ErrorState description={error} onRetry={() => void load()} />
+          <ErrorState description={error} onRetry={() => void refresh()} />
         ) : !order ? (
           <EmptyState
             icon={<Receipt className="h-6 w-6" />}
@@ -106,7 +110,13 @@ export default function OrderStatusPage() {
           />
         ) : (
           <>
-            <TokenBadge token={order.tokenNumber} />
+            {order.tokenNumber > 0 ? (
+              <TokenBadge token={order.tokenNumber} />
+            ) : (
+              <div className="rounded-xl border border-yellow-accent/50 bg-yellow-accent/15 px-4 py-4 text-center text-sm font-medium text-brown">
+                Payment received — we're assigning your token…
+              </div>
+            )}
 
             <div className="flex items-center justify-center gap-2">
               <StatusBadge kind="order" status={order.status} />

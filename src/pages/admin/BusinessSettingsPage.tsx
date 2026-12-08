@@ -26,6 +26,7 @@ export default function BusinessSettingsPage() {
 
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [secretDraft, setSecretDraft] = useState("");
+  const [webhookSecretDraft, setWebhookSecretDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -58,14 +59,32 @@ export default function BusinessSettingsPage() {
     if (!settings) return;
     setSaving(true);
     try {
+      const keyId = settings.razorpayKeyId.trim();
+      const keySecret = secretDraft.trim();
+      const webhookSecret = webhookSecretDraft.trim();
+
+      // Secrets are written through the Edge Function and never stored in the
+      // browser. Both secrets are required together with the key id.
+      if (keySecret || webhookSecret) {
+        if (!keyId || !keySecret || !webhookSecret) {
+          throw new Error("Enter the key id, key secret and webhook secret together.");
+        }
+        await businessService.savePaymentKeys({ keyId, keySecret, webhookSecret });
+        setSecretDraft("");
+        setWebhookSecretDraft("");
+      }
+
       const next: BusinessSettings = {
         ...settings,
         ...partial,
-        razorpaySecretSet: settings.razorpaySecretSet || Boolean(secretDraft.trim()),
+        razorpaySecretSet: settings.razorpaySecretSet || Boolean(keySecret),
       };
       const saved = await businessService.saveSettings(next);
-      setSettings(saved);
-      if (secretDraft.trim()) setSecretDraft("");
+      if (keySecret) {
+        setSettings(await businessService.getSettings(settings.businessId));
+      } else {
+        setSettings(saved);
+      }
       toast.success("Settings saved");
     } catch (err) {
       toast.error(errorMessage(err));
@@ -165,7 +184,13 @@ export default function BusinessSettingsPage() {
         </div>
 
         <FormField label="Logo" hint="Square images work best.">
-          <ImageUpload value={settings.logoUrl} onChange={(dataUrl) => patch({ logoUrl: dataUrl })} />
+          <ImageUpload
+            value={settings.logoUrl}
+            onChange={(url) => patch({ logoUrl: url })}
+            businessId={settings.businessId}
+            folder=""
+            fileName="logo"
+          />
         </FormField>
 
         <FormField label="Welcome message" htmlFor="settings-welcome" hint="Shown at the top of your customer menu.">
@@ -236,8 +261,8 @@ export default function BusinessSettingsPage() {
             <Input
               id="settings-timeout"
               type="number"
-              min={1}
-              max={120}
+              min={5}
+              max={60}
               value={settings.unpaidOrderTimeoutMinutes}
               onChange={(event) => patch({ unpaidOrderTimeoutMinutes: Number(event.target.value) })}
             />
@@ -297,13 +322,27 @@ export default function BusinessSettingsPage() {
               autoComplete="off"
             />
           </FormField>
+          <FormField
+            label="Razorpay webhook secret"
+            htmlFor="settings-webhook-secret"
+            hint="Copy it from the Razorpay dashboard webhook settings."
+          >
+            <Input
+              id="settings-webhook-secret"
+              type="password"
+              value={webhookSecretDraft}
+              onChange={(event) => setWebhookSecretDraft(event.target.value)}
+              placeholder="Webhook secret"
+              autoComplete="off"
+            />
+          </FormField>
         </div>
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => void testConnection()} disabled={testing}>
             {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlugZap className="h-4 w-4" />}
             Test connection
           </Button>
-          <span className="text-xs text-muted-foreground">Dummy check — no real keys are used.</span>
+          <span className="text-xs text-muted-foreground">Makes a harmless read against Razorpay.</span>
         </div>
       </SettingsSection>
 
@@ -365,7 +404,7 @@ export default function BusinessSettingsPage() {
         onConfirm={() => {
           const nextPaused = !settings.paused;
           setConfirmPause(false);
-          void save({ paused: nextPaused, acceptingOrders: nextPaused ? false : settings.acceptingOrders });
+          void save({ paused: nextPaused, acceptingOrders: nextPaused ? false : true });
         }}
       />
     </div>

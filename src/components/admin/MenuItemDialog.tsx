@@ -41,6 +41,7 @@ const schema = z.object({
   imageUrl: z.string().optional(),
   isVeg: z.boolean(),
   countsForLoyalty: z.boolean(),
+  rewardEligible: z.boolean(),
   isActive: z.boolean(),
 });
 
@@ -74,6 +75,7 @@ export function MenuItemDialog({
       imageUrl: item?.imageUrl ?? "",
       isVeg: item?.isVeg ?? true,
       countsForLoyalty: item?.countsForLoyalty ?? false,
+      rewardEligible: item?.rewardEligible ?? item?.countsForLoyalty ?? false,
       isActive: item?.isActive ?? true,
     }),
     [item, categories],
@@ -108,6 +110,7 @@ export function MenuItemDialog({
           menuImage("indian street food dish on a food truck counter, food photography", "square"),
         isVeg: values.isVeg,
         countsForLoyalty: values.countsForLoyalty,
+        rewardEligible: values.rewardEligible,
         isActive: values.isActive,
         soldLast7Days: item?.soldLast7Days,
         salesLast7DaysPaise: item?.salesLast7DaysPaise,
@@ -185,7 +188,13 @@ export function MenuItemDialog({
               name="imageUrl"
               control={control}
               render={({ field }) => (
-                <ImageUpload value={field.value} onChange={field.onChange} />
+                <ImageUpload
+                  value={field.value}
+                  onChange={field.onChange}
+                  businessId={businessId}
+                  folder="items"
+                  fileName={/^[0-9a-f-]{36}$/i.test(item?.id ?? "") ? item?.id : undefined}
+                />
               )}
             />
           </FormField>
@@ -211,6 +220,20 @@ export function MenuItemDialog({
                     checked={field.value}
                     onCheckedChange={field.onChange}
                     aria-label="Counts for loyalty"
+                  />
+                )}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span className="font-medium">Can be the free reward</span>
+              <Controller
+                name="rewardEligible"
+                control={control}
+                render={({ field }) => (
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                    aria-label="Can be the free reward"
                   />
                 )}
               />

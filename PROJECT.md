@@ -5,7 +5,13 @@
 >
 > Spec source of truth: [`Hungry Wheels Frontend Pages Guide for Lovable.md`](./Hungry%20Wheels%20Frontend%20Pages%20Guide%20for%20Lovable.md) (Frontend Specification v2.0).
 >
-> **Nature of the current build:** frontend only. All data is dummy, all logins are dummy, and there is no backend, no real payments and no real authentication. Supabase + Razorpay are intended to replace the mock services later (§11 of the spec).
+> **Nature of the current build:** the frontend is now backed by the real
+> Supabase project (Postgres + RLS + Edge Functions + Realtime) and Razorpay.
+> The mock services are no longer used by the pages. See
+> [`BACKEND.md`](./BACKEND.md) for the backend status, migrations, deployment
+> commands and the remaining setup steps (Razorpay keys, SMS/OTP, Vault cron
+> secrets). Seeded test users exist in Supabase Auth; their passwords are not
+> stored in the repository.
 
 ---
 
@@ -15,7 +21,7 @@
 | --- | --- |
 | App name | Roll & Load |
 | Package version | `2.0.0` |
-| Type | Frontend-only SPA (demo / prototype) |
+| Type | React SPA + Supabase backend (Postgres, RLS, Edge Functions, Realtime) |
 | Language | TypeScript + React 18 |
 | Build tool | Vite 5 |
 | Styling | Tailwind CSS v3 + shadcn/ui-style components (Radix UI) |
@@ -24,9 +30,10 @@
 | Charts | Recharts |
 | Toasts | sonner |
 | Icons | lucide-react |
-| Data | In-memory mock DB (no persistence, no network) |
+| Data | Supabase Postgres; customer actions via Edge Functions |
+| Payments | Razorpay (per-business keys in Vault) |
 | Git remote | `https://github.com/Ram712-Second/hungry.git` (branch `main`) |
-| Build order progress | **Steps 1–7 of §9 complete** |
+| Build order progress | Frontend steps 1–7 complete; backend implemented and deployed |
 
 ---
 
@@ -61,27 +68,28 @@ npm run dev      # dev server (default http://localhost:5173)
 npm run build    # production build
 ```
 
-### Demo staff logins
+### Staff logins
 
-| Role | Email | Password | Lands on |
-| --- | --- | --- | --- |
-| Superadmin | `superadmin@rollandload.test` | `Super@123` | `/super` |
-| Owner | `owner@rollandload.test` | `Owner@123` | `/admin` |
-| Kitchen staff | `kitchen@rollandload.test` | `Kitchen@123` | `/kitchen` |
+The seeded test users are:
 
-> These live in [`src/lib/constants.ts`](./src/lib/constants.ts) (`DEMO_CREDENTIALS`) and are shown in a "DEMO" box on the login page. **They must be removed before launch** (§11).
+| Role | Email | Lands on |
+| --- | --- | --- |
+| Superadmin | `superadmin@rollandload.test` | `/super` |
+| Owner | `owner@rollandload.test` | `/admin` |
+| Kitchen staff | `kitchen@rollandload.test` | `/kitchen` |
 
-### Demo customer fixtures
+> Their passwords are managed in Supabase Auth (Dashboard → Authentication).
+> They are **not** stored in the repository, and the login page no longer shows
+> demo credentials. Create or reset users from the Supabase dashboard.
 
-Customers need no login — they are identified by phone number. Dummy OTP for any phone: **`123456`**.
+### Customer fixtures
 
-| Phone | Situation |
-| --- | --- |
-| `9000000001` | New customer, 0 of 7 stamps |
-| `9876543210` | 5 of 7 stamps, no reward yet |
-| `9123456780` | Has 1 free shawarma reward (expires ~40 days) |
+Customers need no login — they are identified by phone number. Redemption OTP
+is only used when the owner enables it and an SMS provider (or `OTP_DEV_CODE`
+for local testing) is configured. See [`BACKEND.md`](./BACKEND.md).
 
-The default outlet menu is at `/m/truck1`.
+The default outlet menu is at `/m/truck1`. The owner must save **Today's
+availability** each morning before the public menu shows items.
 
 ---
 
@@ -160,21 +168,24 @@ All routes are defined in [`src/App.tsx`](./src/App.tsx).
 - **UI kit:** 25 shadcn-style components under [`src/components/ui`](./src/components/ui).
 - **Theme:** [`ThemeProvider`](./src/components/shared/ThemeProvider.tsx) drives light/dark mode; brand tokens live in [`src/index.css`](./src/index.css) + `tailwind.config.js`.
 
-### 5.7 Services layer (mock)
+### 5.7 Services layer (real backend)
+
+The pages still call only these services; the implementations now talk to
+Supabase/Edge Functions instead of the in-memory mock. `src/mock/*` remains only
+for placeholder image helpers.
 
 | Service | Responsibility |
 | --- | --- |
-| [`authService`](./src/services/authService.ts) | `login`, `logout`, `currentUser` |
-| [`menuService`](./src/services/menuService.ts) | menu, items, availability |
-| [`orderService`](./src/services/orderService.ts) | create / pay / get / list / update status / cancel |
-| [`loyaltyService`](./src/services/loyaltyService.ts) | lookup, preview, rewards, settings |
-| [`reportService`](./src/services/reportService.ts) | dashboard + sales reports |
-| [`businessService`](./src/services/businessService.ts) | settings, staff, outlets |
+| [`authService`](./src/services/authService.ts) | Supabase Auth `login`, `logout`, `restore`, `currentUser` |
+| [`menuService`](./src/services/menuService.ts) | `get-menu` + Supabase menu/availability writes |
+| [`orderService`](./src/services/orderService.ts) | `create-order`, `get-order`, RLS order lists, status RPCs, refund |
+| [`loyaltyService`](./src/services/loyaltyService.ts) | `lookup-loyalty`, `preview-order`, settings + history, OTP |
+| [`reportService`](./src/services/reportService.ts) | `report_*` SQL functions |
+| [`businessService`](./src/services/businessService.ts) | settings, staff, outlets, Razorpay key Edge Functions |
+| [`storageService`](./src/services/storageService.ts) | resized image uploads to the public `assets` Storage bucket |
 | [`superService`](./src/services/superService.ts) | businesses, plans, subscriptions, audit, platform stats |
-| [`api.ts`](./src/services/api.ts) | `withDelay` / `withMutation` / `fail` helpers |
+| [`backend.ts`](./src/services/backend.ts) | Edge Function error unwrapping / friendly messages |
 | [`context.ts`](./src/services/context.ts) | active business / outlet helpers |
-
-The mock DB is built once in [`src/mock/db.ts`](./src/mock/db.ts) from [`src/mock/seed.ts`](./src/mock/seed.ts); images come from [`src/mock/images.ts`](./src/mock/images.ts).
 
 ### 5.8 Design system
 Tokens from spec §13 live in `src/index.css` / `tailwind.config.js`:
@@ -206,10 +217,16 @@ Status colors: New = orange, Preparing = yellow, Ready = green, Collected = grey
 ## 6. What still needs to be done
 
 ### 6.1 Blockers before production (from spec §11)
-1. **Connect a real backend (Supabase).** Replace the mock service implementations in `src/services/` with Supabase queries — **pages must not change**, only the service layer. Use the separate database-design document for the schema.
-2. **Real authentication.** Replace dummy logins with Supabase Auth; enforce role checks server-side (RLS). Remove `DEMO_CREDENTIALS`, the login-page "DEMO" box, and `DUMMY_OTP`.
-3. **Real payments (Razorpay).** Add a **server route** (Edge Function / API) to create orders and verify the payment signature. The frontend only calls that route. **Never put payment secrets in frontend code** (§11).
-4. **Persist data.** Move cart/order/loyalty state off the in-memory mock into the database so behaviour is consistent across devices and sessions.
+1. ~~**Connect a real backend (Supabase).**~~ Done — the service layer in
+   `src/services/` now uses Supabase and the Edge Functions. See
+   [`BACKEND.md`](./BACKEND.md).
+2. ~~**Real authentication.**~~ Done — Supabase Auth + `profiles` + RLS. The
+   demo credentials box and `DUMMY_OTP` constant have been removed.
+3. ~~**Real payments (Razorpay).**~~ Done — `create-order`, the verified
+   webhook and `refund-order`. Each business must save its Razorpay keys in
+   Business settings before paid checkout works.
+4. ~~**Persist data.**~~ Done — cart stays client-side by design; orders,
+   loyalty, menu and settings are persisted in Postgres.
 
 ### 6.2 Multi-tenant & branding
 5. **Per-business brand color.** `Business.brandColor` exists in the type; wire it into `ThemeProvider` so each business overrides the brand token at runtime (spec §13 intent).
@@ -221,14 +238,18 @@ Status colors: New = orange, Preparing = yellow, Ready = green, Collected = grey
 9. **Deeper accessibility pass** — a manual audit (screen reader, focus order, color contrast in both themes) and a real 360px device check.
 10. **Error monitoring / analytics** — add an error reporter and basic product analytics.
 
-### 6.4 Known demo limitations (to be aware of, not necessarily "to fix")
-- The mock DB is **in-memory**: a page refresh resets all data; **state is not shared between browser tabs**.
+### 6.4 Known limitations (to be aware of)
+- **Razorpay keys are per business** and must be saved in Business settings before paid checkout works.
+- **OTP on redeem** needs Twilio secrets or `OTP_DEV_CODE`; otherwise leave the setting off.
+- **Daily availability** must be saved by the owner each morning; items without a row for today are hidden.
+- **Image uploads** are resized in the browser and stored in the public `assets` bucket; a superadmin creating a brand-new business can only attach a small data-URL logo until the owner signs in.
+- **Multiple outlets:** the owner availability screen currently edits the first outlet only.
 - QR images are rendered by the live `api.qrserver.com` service — they need internet access.
 - QR codes encode the current origin (`localhost`), so they are **not scannable from a phone** unless the dev server is exposed on the LAN (`npm run dev -- --host`).
 - No offline support / no PWA.
 
 ### 6.5 Explicitly out of scope for now
-- SMS / WhatsApp notifications and real OTP delivery.
+- SMS / WhatsApp order-ready notifications (redemption OTP is implemented separately).
 - Hardware printing integration for kitchen tickets.
 - Native mobile apps.
 
@@ -239,17 +260,18 @@ Status colors: New = orange, Preparing = yellow, Ready = green, Collected = grey
 | Check | Status |
 | --- | --- |
 | Every route opens; wrong role redirected / Access denied | ✅ |
-| Three dummy logins work and land correctly | ✅ |
+| Seeded staff logins work and land correctly | ✅ (passwords managed in Supabase Auth) |
 | Every page has loading / empty / error states + §12 elements | ✅ |
 | Customer pages at 360px; admin at phone/tablet/desktop; light + dark | ✅ (code-level; manual device pass recommended) |
 | All money as paise via one `formatINR` | ✅ |
-| Cart survives refresh; failed dummy payment keeps cart + retry | ✅ |
-| Loyalty scenarios (`9876543210`, `9123456780`, `9000000001`) | ✅ |
+| Cart survives refresh; failed payment keeps cart + retry | ✅ |
+| Loyalty scenarios (`supabase/tests/loyalty_cases.sql`) | ✅ |
+| Backend RLS isolation + payment cases | ✅ |
 | Loyalty settings changes reflect without code changes | ✅ |
-| Kitchen simulate / mute / status moves | ✅ |
+| Kitchen realtime + sound + status moves | ✅ |
 | Availability on/off + sold-out affect customer menu | ✅ |
-| Sales numbers agree with dummy orders | ✅ |
-| No secrets in code; demo artifacts clearly marked for removal | ✅ |
+| Sales numbers agree with database orders | ✅ |
+| No secrets in code; demo login/OTP artifacts removed | ✅ |
 | Reusable components used; pages call only §14 services | ✅ |
 
 ---
@@ -271,7 +293,7 @@ Hungry/
 │  ├─ lib/                     constants, format, helpers, nav, utils
 │  ├─ mock/                    db, seed, images (dummy data)
 │  ├─ pages/                   customer / kitchen / admin / super / auth / legal / 404
-│  ├─ services/                the §14 services contract (mock implementations)
+│  ├─ services/                real Supabase/Edge Function service layer
 │  ├─ types/                   shared TypeScript types
 │  ├─ App.tsx                  routes
 │  ├─ main.tsx                 entry

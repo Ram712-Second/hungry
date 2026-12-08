@@ -7,12 +7,13 @@ import type {
   LoyaltyReward,
   LoyaltySettings,
   Order,
+  OrderStatus,
+  RewardScope,
 } from "@/types";
-import { db } from "@/mock/db";
-import { addDays, todayISO } from "@/lib/helpers";
-import { withDelay, withMutation } from "./api";
-import { DEFAULT_BUSINESS_ID, activeBusinessId } from "./context";
+import { supabase } from "@/lib/supabase";
+import { activeBusinessId, activeOutletSlug } from "./context";
 import { authService } from "./authService";
+import { invokeFunction, throwIfError } from "./backend";
 
 export interface LoyaltyLookup {
   found: boolean;
@@ -25,229 +26,298 @@ export interface LoyaltyLookup {
   stampsAddedToday: number;
 }
 
-/** Marks any available reward whose expiry has passed as expired. */
-function refreshRewards(): void {
-  const now = Date.now();
-  db.loyaltyRewards.forEach((reward) => {
-    if (reward.status === "available" && reward.expiresAt && new Date(reward.expiresAt).getTime() < now) {
-      reward.status = "expired";
-    }
-  });
+interface PublicLoyalty {
+  enabled: boolean;
+  target: number;
+  dailyCap: number;
+  expiryDays: number | null;
+  scope: RewardScope;
+  freeItemsEarnStamps?: boolean;
+  requireOtpOnRedeem?: boolean;
 }
 
-/** Daily stamps used by the daily cap are derived from today's orders. */
-function stampsAddedToday(customerId: string): number {
-  const today = todayISO();
-  return db.orders
-    .filter((o) => o.customerId === customerId && o.orderDate === today && o.status !== "cancelled")
-    .reduce((sum, o) => sum + (o.stampsEarned ?? 0), 0);
+interface RewardJson {
+  id: string;
+  earnedAt: string;
+  expiresAt: string | null;
+  status: LoyaltyReward["status"];
 }
 
-function ensureAccount(customerId: string): LoyaltyAccount {
-  let account = db.loyaltyAccounts.find((a) => a.customerId === customerId);
-  if (!account) {
-    account = {
-      customerId,
-      stampsCurrent: 0,
-      stampsAddedToday: 0,
-      lifetimeStamps: 0,
-      rewardsEarned: 0,
-      rewardsUsed: 0,
-      totalSpentPaise: 0,
-    };
-    db.loyaltyAccounts.push(account);
-  }
-  return account;
+interface LookupResponse {
+  found: boolean;
+  phone: string;
+  stampsCurrent: number;
+  stampsAddedToday: number;
+  stampsLifetime: number;
+  rewardsEarned: number;
+  rewardsUsed: number;
+  totalSpentPaise: number;
+  loyalty: PublicLoyalty;
+  rewards: RewardJson[];
+  recentOrders: {
+    id: string;
+    token: number | null;
+    totalPaise: number;
+    status: OrderStatus;
+    createdAt: string;
+    orderDate: string;
+  }[];
 }
 
-function findCustomer(phone: string, businessId: string): Customer | undefined {
-  return db.customers.find((c) => c.phone === phone && c.businessId === businessId);
+interface PreviewResponse {
+  found: boolean;
+  settings: PublicLoyalty;
+  subtotalPaise: number;
+  discountPaise: number;
+  totalPaise: number;
+  stampsToAdd: number;
+  earnsReward: boolean;
+  currentStamps: number;
+  qualifyingItems: number;
+  dailyCapRemaining: number;
+  progressAfter: number;
+  progressAfterRemainder: number;
+  availableRewards: RewardJson[];
 }
 
-function rewardsFor(customerId: string): LoyaltyReward[] {
-  return db.loyaltyRewards
-    .filter((r) => r.customerId === customerId)
-    .sort((a, b) => new Date(b.earnedAt).getTime() - new Date(a.earnedAt).getTime());
+const FIELD_LABELS: Record<string, string> = {
+  loyalty_enabled: "Loyalty enabled",
+  loyalty_target: "Target",
+  loyalty_daily_cap: "Daily cap",
+  loyalty_reward_expiry_days: "Reward expiry",
+  loyalty_reward_scope: "Free item rule",
+  free_items_earn_stamps: "Free items earn stamps",
+  require_otp_on_redeem: "Require OTP on redeem",
+  pending_order_timeout_minutes: "Unpaid-order timeout",
+  accepts_orders: "Accepting orders",
+  order_hours: "Opening hours",
+  pickup_note: "Pickup instructions",
+  welcome_message: "Welcome message",
+  name: "Business name",
+  logo_url: "Logo",
+  brand_color: "Brand colour",
+};
+
+function mapLoyalty(loyalty: PublicLoyalty): LoyaltySettings {
+  return {
+    enabled: loyalty.enabled,
+    target: loyalty.target,
+    dailyCap: loyalty.dailyCap,
+    rewardExpiryDays: loyalty.expiryDays,
+    rewardScope: loyalty.scope,
+    freeItemsEarnStamps: loyalty.freeItemsEarnStamps ?? false,
+    requireOtpOnRedeem: loyalty.requireOtpOnRedeem ?? false,
+  };
 }
 
-function qualifyingItems(cart: CartLine[]): number {
-  return cart
-    .filter((line) => line.countsForLoyalty && !line.isFreeReward)
-    .reduce((sum, line) => sum + line.quantity, 0);
+function mapReward(reward: RewardJson, customerId = ""): LoyaltyReward {
+  return {
+    id: reward.id,
+    customerId,
+    earnedAt: reward.earnedAt,
+    expiresAt: reward.expiresAt,
+    status: reward.status,
+  };
+}
+
+function mapRecentOrder(
+  row: LookupResponse["recentOrders"][number],
+  phone: string,
+  businessId: string,
+): Order {
+  return {
+    id: row.id,
+    outletId: "",
+    businessId,
+    customerId: "",
+    customerName: "",
+    customerPhone: phone,
+    orderDate: row.orderDate,
+    tokenNumber: row.token ?? 0,
+    status: row.status,
+    subtotalPaise: row.totalPaise,
+    discountPaise: 0,
+    totalPaise: row.totalPaise,
+    paymentMethod: "upi",
+    paidAt: row.status === "pending_payment" ? null : row.createdAt,
+    createdAt: row.createdAt,
+    items: [],
+  };
+}
+
+function emptyLookup(phone: string, settings: LoyaltySettings): LoyaltyLookup {
+  return {
+    found: false,
+    phone,
+    customer: null,
+    account: null,
+    settings,
+    rewards: [],
+    recentOrders: [],
+    stampsAddedToday: 0,
+  };
 }
 
 export const loyaltyService = {
-  async getSettings(): Promise<LoyaltySettings> {
-    return withDelay({ ...db.loyaltySettings });
+  async getSettings(businessId = activeBusinessId()): Promise<LoyaltySettings> {
+    const { data, error } = await supabase
+      .from("business_settings")
+      .select(
+        "loyalty_enabled, loyalty_target, loyalty_daily_cap, loyalty_reward_expiry_days, loyalty_reward_scope, free_items_earn_stamps, require_otp_on_redeem",
+      )
+      .eq("business_id", businessId)
+      .maybeSingle();
+    throwIfError(error);
+    if (!data) {
+      return {
+        enabled: true,
+        target: 7,
+        dailyCap: 2,
+        rewardExpiryDays: 60,
+        rewardScope: "any_loyalty_item",
+        freeItemsEarnStamps: false,
+        requireOtpOnRedeem: false,
+      };
+    }
+    return {
+      enabled: data.loyalty_enabled,
+      target: data.loyalty_target,
+      dailyCap: data.loyalty_daily_cap,
+      rewardExpiryDays: data.loyalty_reward_expiry_days,
+      rewardScope: data.loyalty_reward_scope as RewardScope,
+      freeItemsEarnStamps: data.free_items_earn_stamps,
+      requireOtpOnRedeem: data.require_otp_on_redeem,
+    };
   },
 
-  async getChangeHistory(): Promise<LoyaltyChangeLog[]> {
-    return withDelay([...db.loyaltyChangeLog].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime()));
+  async getChangeHistory(businessId = activeBusinessId()): Promise<LoyaltyChangeLog[]> {
+    const { data, error } = await supabase
+      .from("settings_history")
+      .select("id, changed_by, setting_key, old_value, new_value, changed_at")
+      .eq("business_id", businessId)
+      .order("changed_at", { ascending: false })
+      .limit(100);
+    throwIfError(error);
+
+    const actorIds = [...new Set((data ?? []).map((row) => row.changed_by).filter(Boolean))] as string[];
+    const names = new Map<string, string>();
+    if (actorIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", actorIds);
+      (profiles ?? []).forEach((profile) => {
+        names.set(profile.id, profile.full_name?.trim() || profile.email || "Team member");
+      });
+    }
+
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      actor: row.changed_by ? names.get(row.changed_by) ?? "Team member" : "System",
+      at: row.changed_at,
+      field: FIELD_LABELS[row.setting_key] ?? row.setting_key.replace(/_/g, " "),
+      oldValue: row.old_value ?? "—",
+      newValue: row.new_value ?? "—",
+    }));
   },
 
   async saveSettings(next: LoyaltySettings): Promise<LoyaltySettings> {
-    const previous = db.loyaltySettings;
-    const actor = authService.currentUser()?.name ?? "Owner";
-    const changes: { field: string; oldValue: string; newValue: string }[] = [];
-    const compare = (field: string, oldValue: unknown, newValue: unknown) => {
-      if (String(oldValue) !== String(newValue)) {
-        changes.push({ field, oldValue: String(oldValue), newValue: String(newValue) });
-      }
-    };
-    compare("Loyalty enabled", previous.enabled, next.enabled);
-    compare("Target", previous.target, next.target);
-    compare("Daily cap", previous.dailyCap, next.dailyCap);
-    compare("Reward expiry", previous.rewardExpiryDays ?? "never", next.rewardExpiryDays ?? "never");
-    compare("Free item rule", previous.rewardScope, next.rewardScope);
-    compare("Free items earn stamps", previous.freeItemsEarnStamps, next.freeItemsEarnStamps);
-    compare("Require OTP on redeem", previous.requireOtpOnRedeem, next.requireOtpOnRedeem);
-
-    await withMutation(null);
-    db.loyaltySettings = { ...next };
-    changes.forEach((change) => {
-      db.loyaltyChangeLog.unshift({
-        id: `lc_${Math.random().toString(36).slice(2, 9)}`,
-        actor,
-        at: new Date().toISOString(),
-        ...change,
-      });
-    });
-    return withMutation({ ...db.loyaltySettings });
+    const businessId = activeBusinessId();
+    const userId = authService.currentUser()?.userId ?? null;
+    const { error } = await supabase
+      .from("business_settings")
+      .upsert(
+        {
+          business_id: businessId,
+          loyalty_enabled: next.enabled,
+          loyalty_target: next.target,
+          loyalty_daily_cap: next.dailyCap,
+          loyalty_reward_expiry_days: next.rewardExpiryDays,
+          loyalty_reward_scope: next.rewardScope,
+          free_items_earn_stamps: next.freeItemsEarnStamps,
+          require_otp_on_redeem: next.requireOtpOnRedeem,
+          updated_by: userId,
+        },
+        { onConflict: "business_id" },
+      );
+    throwIfError(error);
+    return loyaltyService.getSettings(businessId);
   },
 
-  async lookup(phone: string, businessId: string = DEFAULT_BUSINESS_ID): Promise<LoyaltyLookup> {
-    refreshRewards();
-    const customer = findCustomer(phone, businessId);
-    await withDelay(null);
-    if (!customer) {
-      return {
-        found: false,
-        phone,
-        customer: null,
-        account: null,
-        settings: { ...db.loyaltySettings },
-        rewards: [],
-        recentOrders: [],
-        stampsAddedToday: 0,
-      };
-    }
-    const account = ensureAccount(customer.id);
-    const recentOrders = db.orders
-      .filter((o) => o.customerId === customer.id && o.status !== "cancelled" && o.status !== "pending_payment")
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 10);
+  async lookup(phone: string, outletSlug = activeOutletSlug()): Promise<LoyaltyLookup> {
+    const businessId = activeBusinessId();
+    const data = await invokeFunction<LookupResponse>("lookup-loyalty", { outletSlug, phone });
+    const settings = mapLoyalty(data.loyalty);
+    if (!data.found) return { ...emptyLookup(phone, settings), found: false };
 
     return {
       found: true,
       phone,
-      customer,
-      account: { ...account, stampsAddedToday: stampsAddedToday(customer.id) },
-      settings: { ...db.loyaltySettings },
-      rewards: rewardsFor(customer.id),
-      recentOrders,
-      stampsAddedToday: stampsAddedToday(customer.id),
+      customer: { id: "", businessId, phone, name: "" },
+      account: {
+        customerId: "",
+        stampsCurrent: data.stampsCurrent,
+        stampsAddedToday: data.stampsAddedToday,
+        lifetimeStamps: data.stampsLifetime,
+        rewardsEarned: data.rewardsEarned,
+        rewardsUsed: data.rewardsUsed,
+        totalSpentPaise: data.totalSpentPaise,
+      },
+      settings,
+      rewards: data.rewards.map((reward) => mapReward(reward)),
+      recentOrders: data.recentOrders.map((order) => mapRecentOrder(order, phone, businessId)),
+      stampsAddedToday: data.stampsAddedToday,
     };
   },
 
-  async listRewards(phone: string, businessId: string = DEFAULT_BUSINESS_ID): Promise<LoyaltyReward[]> {
-    refreshRewards();
-    const customer = findCustomer(phone, businessId);
-    await withDelay(null);
-    return customer ? rewardsFor(customer.id) : [];
+  async listRewards(
+    phone: string,
+    outletSlug = activeOutletSlug(),
+  ): Promise<LoyaltyReward[]> {
+    const result = await loyaltyService.lookup(phone, outletSlug);
+    return result.rewards;
   },
 
-  async previewOrder(phone: string, cart: CartLine[]): Promise<LoyaltyPreview> {
-    refreshRewards();
-    const settings = { ...db.loyaltySettings };
-    const customer = phone ? findCustomer(phone, activeBusinessId()) : undefined;
-    await withDelay(null, 180);
-
-    const account = customer ? ensureAccount(customer.id) : null;
-    const currentStamps = account?.stampsCurrent ?? 0;
-    const addedToday = customer ? stampsAddedToday(customer.id) : 0;
-    const dailyCapRemaining = Math.max(0, settings.dailyCap - addedToday);
-
-    const q = qualifyingItems(cart);
-    const stampsToAdd = settings.enabled ? Math.min(q, dailyCapRemaining) : 0;
-    const projected = currentStamps + stampsToAdd;
-    const rewardsEarned = settings.enabled ? Math.floor(projected / settings.target) : 0;
-    const earnsReward = rewardsEarned > 0;
-    const progressAfter = settings.enabled
-      ? earnsReward
-        ? projected % settings.target
-        : projected
-      : currentStamps;
+  async previewOrder(
+    phone: string,
+    cart: CartLine[],
+    outletSlug = activeOutletSlug(),
+  ): Promise<LoyaltyPreview> {
+    const freeItemId = cart.find((line) => line.isFreeReward)?.itemId ?? null;
+    const data = await invokeFunction<PreviewResponse>("preview-order", {
+      outletSlug,
+      phone,
+      items: cart.map((line) => ({ itemId: line.itemId, quantity: line.quantity })),
+      freeItemId,
+    });
 
     return {
       phone,
-      known: Boolean(customer),
-      customerName: customer?.name ?? null,
-      settings,
-      currentStamps,
-      qualifyingItems: q,
-      stampsToAdd,
-      progressAfter,
-      progressAfterRemainder: progressAfter,
-      earnsReward,
-      availableRewards: customer
-        ? rewardsFor(customer.id).filter((r) => r.status === "available")
-        : [],
-      dailyCapRemaining,
+      known: data.found,
+      customerName: null,
+      settings: mapLoyalty(data.settings),
+      currentStamps: data.currentStamps,
+      qualifyingItems: data.qualifyingItems,
+      stampsToAdd: data.stampsToAdd,
+      progressAfter: data.progressAfter,
+      progressAfterRemainder: data.progressAfterRemainder,
+      earnsReward: data.earnsReward,
+      availableRewards: data.availableRewards.map((reward) => mapReward(reward)),
+      dailyCapRemaining: data.dailyCapRemaining,
     };
   },
 
-  /**
-   * Applies loyalty after a successful payment: adds stamps, issues a reward
-   * if the target is reached, and redeems the selected reward if any.
-   * Numbers always come from LoyaltySettings.
-   */
-  applyOrderLoyalty(
-    order: Order,
-    cart: CartLine[],
-    redeemRewardId?: string | null,
-  ): { stampsEarned: number; rewardEarned: LoyaltyReward | null } {
-    refreshRewards();
-    const settings = db.loyaltySettings;
-    const account = ensureAccount(order.customerId);
+  /** Sends the optional redemption OTP. Returns devCode in local test mode. */
+  async sendOtp(phone: string, outletSlug = activeOutletSlug()): Promise<{ devCode?: string }> {
+    return invokeFunction<{ devCode?: string }>("send-otp", { outletSlug, phone });
+  },
 
-    // Redeem a free reward first — the free item never earns stamps.
-    if (redeemRewardId) {
-      const reward = db.loyaltyRewards.find((r) => r.id === redeemRewardId && r.customerId === order.customerId);
-      if (reward && reward.status === "available") {
-        reward.status = "redeemed";
-        account.rewardsUsed += 1;
-      }
-    }
-
-    let stampsEarned = 0;
-    let rewardEarned: LoyaltyReward | null = null;
-
-    if (settings.enabled) {
-      const addedToday = stampsAddedToday(order.customerId);
-      const dailyCapRemaining = Math.max(0, settings.dailyCap - addedToday);
-      stampsEarned = Math.min(qualifyingItems(cart), dailyCapRemaining);
-
-      account.stampsCurrent += stampsEarned;
-      account.lifetimeStamps += stampsEarned;
-
-      if (account.stampsCurrent >= settings.target) {
-        account.stampsCurrent -= settings.target;
-        account.rewardsEarned += 1;
-        rewardEarned = {
-          id: `r_${Math.random().toString(36).slice(2, 9)}`,
-          customerId: order.customerId,
-          earnedAt: new Date().toISOString(),
-          expiresAt: settings.rewardExpiryDays
-            ? addDays(new Date(), settings.rewardExpiryDays).toISOString()
-            : null,
-          status: "available",
-        };
-        db.loyaltyRewards.unshift(rewardEarned);
-      }
-    }
-
-    account.stampsAddedToday = stampsAddedToday(order.customerId);
-    account.totalSpentPaise += order.totalPaise;
-    return { stampsEarned, rewardEarned };
+  /** Checks a code before checkout; create-order consumes it. */
+  async verifyOtp(
+    phone: string,
+    code: string,
+    outletSlug = activeOutletSlug(),
+  ): Promise<{ otpToken: string }> {
+    return invokeFunction<{ otpToken: string }>("verify-otp", { outletSlug, phone, code });
   },
 };

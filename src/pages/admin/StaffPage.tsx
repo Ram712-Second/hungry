@@ -180,16 +180,22 @@ export default function StaffPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => openEdit(member)}>
+              <DropdownMenuItem
+                disabled={member.role === "owner" && member.id !== currentUserId}
+                onSelect={() => openEdit(member)}
+              >
                 <Pencil className="h-4 w-4" />
                 Edit
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void resetPassword(member)}>
+              <DropdownMenuItem
+                disabled={member.role === "owner" && member.id !== currentUserId}
+                onSelect={() => void resetPassword(member)}
+              >
                 <KeyRound className="h-4 w-4" />
                 Reset password
               </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={!member.active || member.id === currentUserId}
+                disabled={!member.active || member.id === currentUserId || member.role === "owner"}
                 onSelect={() => setConfirm(member)}
                 className="text-destructive"
               >

@@ -23,6 +23,11 @@ export interface Business {
   highlight?: string;
   createdAt: string;
   featureFlags: BusinessFeatureFlags;
+  /** Collected when a superadmin creates a business (owner invite). */
+  ownerEmail?: string;
+  ownerName?: string;
+  phone?: string;
+  outletName?: string;
 }
 
 export interface Outlet {
@@ -51,6 +56,7 @@ export interface MenuItem {
   imageUrl: string;
   isVeg: boolean;
   countsForLoyalty: boolean;
+  rewardEligible?: boolean;
   isActive: boolean;
   soldLast7Days?: number;
   salesLast7DaysPaise?: number;
@@ -111,6 +117,9 @@ export interface Order {
   createdAt: string;
   items: OrderItem[];
   stampsEarned?: number;
+  /** Names are optional so a status page can render without the menu cache. */
+  businessName?: string;
+  outletName?: string;
 }
 
 export type RewardScope = "any_loyalty_item" | "cheapest_only" | "selected_items";

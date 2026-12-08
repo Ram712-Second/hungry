@@ -8,7 +8,7 @@ import { Gift, Loader2, PartyPopper, ShoppingBag } from "lucide-react";
 import type { CartLine, LoyaltyPreview } from "@/types";
 import type { CustomerMenu } from "@/services/menuService";
 import { menuService } from "@/services/menuService";
-import { orderService } from "@/services/orderService";
+import { orderService, type CreateOrderResult } from "@/services/orderService";
 import { loyaltyService } from "@/services/loyaltyService";
 import { DEFAULT_OUTLET_SLUG } from "@/services/context";
 import { useCart } from "@/context/CartContext";
@@ -18,7 +18,6 @@ import { FormField } from "@/components/shared/FormField";
 import { PhoneInput, isValidIndianPhone } from "@/components/shared/PhoneInput";
 import { OtpInput } from "@/components/shared/OtpInput";
 import { PriceText } from "@/components/shared/PriceText";
-import { MockGatewayDialog } from "@/components/customer/MockGatewayDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,9 +27,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DUMMY_OTP } from "@/lib/constants";
 import { formatINR } from "@/lib/format";
 import { errorMessage } from "@/lib/helpers";
+
+interface RazorpayInstance {
+  open: () => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
+function loadRazorpay(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 const schema = z.object({
   name: z.string().trim().min(2, "Please enter your name."),
@@ -44,19 +65,13 @@ type FormValues = z.infer<typeof schema>;
 
 /**
  * Checkout (section 6.3): order summary, customer details, loyalty preview,
- * optional free-reward redemption with OTP, then the demo payment popup.
+ * optional free-reward redemption with OTP, then Razorpay checkout. The order
+ * is created on the server and marked paid only by the verified webhook.
  */
 export default function CheckoutPage() {
   const { outletSlug = DEFAULT_OUTLET_SLUG } = useParams();
   const navigate = useNavigate();
-  const {
-    lines,
-    subtotalPaise,
-    phone: savedPhone,
-    setPhone,
-    clear,
-    hydrate,
-  } = useCart();
+  const { lines, subtotalPaise, phone: savedPhone, setPhone, clear, hydrate } = useCart();
 
   const [menu, setMenu] = useState<CustomerMenu | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,19 +82,21 @@ export default function CheckoutPage() {
   const [redeemItemId, setRedeemItemId] = useState("");
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
-
-  const [gatewayOpen, setGatewayOpen] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [gatewayError, setGatewayError] = useState<string | null>(null);
+  const [otpSent, setOtpSent] = useState(false);
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<{
+    order: CreateOrderResult;
+    name: string;
+    phone: string;
+  } | null>(null);
 
   const {
     register,
     handleSubmit,
     control,
     watch,
-    setValue,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -108,25 +125,12 @@ export default function CheckoutPage() {
     void load();
   }, [load]);
 
-  // Prefill the name from the saved phone's loyalty card, if we know them.
-  useEffect(() => {
-    let active = true;
-    if (savedPhone && isValidIndianPhone(savedPhone)) {
-      loyaltyService
-        .lookup(savedPhone)
-        .then((res) => {
-          if (active && res.found && res.customer) setValue("name", res.customer.name);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      active = false;
-    };
-  }, [savedPhone, setValue]);
-
   const usingReward = Boolean(redeemItemId);
   const availableRewards = preview?.availableRewards ?? [];
   const rewardLines = useMemo(() => lines.filter((line) => line.countsForLoyalty), [lines]);
+  const requireOtp = Boolean(
+    usingReward && (preview?.settings.requireOtpOnRedeem ?? menu?.loyalty.requireOtpOnRedeem),
+  );
 
   // Keep the chosen free item valid when the cart changes.
   useEffect(() => {
@@ -138,13 +142,11 @@ export default function CheckoutPage() {
     : 0;
   const totalPaise = Math.max(0, subtotalPaise - discountPaise);
 
-  // Loyalty sees the reward item as free so it never earns stamps (section 14 rule).
+  // Loyalty sees the reward item as free so it never earns stamps.
   const previewCart = useMemo<CartLine[]>(
     () =>
       redeemItemId
-        ? lines.map((line) =>
-            line.itemId === redeemItemId ? { ...line, isFreeReward: true } : line,
-          )
+        ? lines.map((line) => (line.itemId === redeemItemId ? { ...line, isFreeReward: true } : line))
         : lines,
     [lines, redeemItemId],
   );
@@ -158,7 +160,7 @@ export default function CheckoutPage() {
     setPreviewLoading(true);
     const timer = setTimeout(() => {
       loyaltyService
-        .previewOrder(phoneValue, previewCart)
+        .previewOrder(phoneValue, previewCart, outletSlug)
         .then((res) => {
           if (active) setPreview(res);
         })
@@ -173,30 +175,63 @@ export default function CheckoutPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [phoneValue, previewCart]);
+  }, [phoneValue, previewCart, outletSlug]);
 
-  const onSubmit = async (values: FormValues) => {
-    if (!menu) return;
-    if (usingReward && otp !== DUMMY_OTP) {
-      setOtpError(`That code doesn't match. Demo OTP is ${DUMMY_OTP}.`);
+  const sendOtp = async () => {
+    if (!isValidIndianPhone(phoneValue)) {
+      setOtpError("Enter a valid mobile number first.");
       return;
     }
+    setSendingOtp(true);
     setOtpError(null);
-    setGatewayError(null);
+    try {
+      const result = await loyaltyService.sendOtp(phoneValue, outletSlug);
+      setOtpSent(true);
+      setDevCode(result.devCode ?? null);
+      toast.success("Verification code sent.");
+    } catch (err) {
+      setOtpError(errorMessage(err));
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const openPayment = async (order: CreateOrderResult, name: string, phone: string) => {
+    if (!menu || !order.razorpayOrderId || !order.razorpayKeyId) return;
+    const ready = await loadRazorpay();
+    if (!ready || !window.Razorpay) {
+      throw new Error("We couldn't open the payment window. Check your connection and try again.");
+    }
+
+    const rzp = new window.Razorpay({
+      key: order.razorpayKeyId,
+      amount: order.totalPaise,
+      currency: "INR",
+      name: menu.business.name,
+      description: `Order ${order.id.slice(0, 8)}`,
+      order_id: order.razorpayOrderId,
+      prefill: { name, contact: `+91${phone}` },
+      theme: { color: menu.business.brandColor || "#F26B1D" },
+      handler: () => {
+        setPendingPayment(null);
+        clear();
+        toast.success("Payment received. Your order is being confirmed…");
+        navigate(`/m/${outletSlug}/order/${order.id}`);
+      },
+      modal: {
+        ondismiss: () => {
+          toast.info("Payment not completed. Use “Complete payment” to try again.");
+        },
+      },
+    });
+    rzp.open();
+  };
+
+  const retryPayment = async () => {
+    if (!pendingPayment) return;
     setPlacing(true);
     try {
-      const order = await orderService.createOrder({
-        outletId: menu.outlet.id,
-        cart: lines,
-        customerName: values.name.trim(),
-        customerPhone: values.phone,
-        paymentMethod: "upi",
-        redeemRewardId: usingReward ? availableRewards[0]?.id ?? null : null,
-        freeItemId: usingReward ? redeemItemId : null,
-      });
-      setPhone(values.phone);
-      setPendingOrderId(order.id);
-      setGatewayOpen(true);
+      await openPayment(pendingPayment.order, pendingPayment.name, pendingPayment.phone);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -204,34 +239,53 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleSuccess = async () => {
-    if (!pendingOrderId) return;
-    setProcessing(true);
-    setGatewayError(null);
-    try {
-      const order = await orderService.payOrder(pendingOrderId, true);
-      setGatewayOpen(false);
-      clear();
-      toast.success(`Order placed! Your token is ${order.tokenNumber}.`);
-      navigate(`/m/${outletSlug}/order/${order.id}`);
-    } catch (err) {
-      setGatewayError(errorMessage(err));
-    } finally {
-      setProcessing(false);
-    }
-  };
+  const onSubmit = async (values: FormValues) => {
+    if (!menu) return;
+    setOtpError(null);
 
-  const handleFailure = async () => {
-    if (!pendingOrderId) return;
-    setProcessing(true);
-    setGatewayError(null);
+    let otpToken: string | null = null;
+    if (requireOtp) {
+      if (!/^[0-9]{6}$/.test(otp)) {
+        setOtpError("Enter the 6 digit code sent to your phone.");
+        return;
+      }
+      try {
+        const verified = await loyaltyService.verifyOtp(values.phone, otp, outletSlug);
+        otpToken = verified.otpToken;
+      } catch (err) {
+        setOtpError(errorMessage(err));
+        return;
+      }
+    }
+
+    setPlacing(true);
     try {
-      await orderService.payOrder(pendingOrderId, false);
+      const order = await orderService.createOrder({
+        outletId: menu.outlet.id,
+        outletSlug,
+        cart: lines,
+        customerName: values.name.trim(),
+        customerPhone: values.phone,
+        redeemRewardId: usingReward ? availableRewards[0]?.id ?? null : null,
+        freeItemId: usingReward ? redeemItemId : null,
+        otpToken,
+      });
+      setPhone(values.phone);
+
+      // A free-only order is already paid on the server and has a token.
+      if (!order.razorpayOrderId || !order.razorpayKeyId) {
+        clear();
+        toast.success(`Order placed! Your token is ${order.tokenNumber}.`);
+        navigate(`/m/${outletSlug}/order/${order.id}`);
+        return;
+      }
+
+      setPendingPayment({ order, name: values.name.trim(), phone: values.phone });
+      await openPayment(order, values.name.trim(), values.phone);
     } catch (err) {
-      // The cart is intentionally kept so the customer can retry.
-      setGatewayError(errorMessage(err));
+      toast.error(errorMessage(err));
     } finally {
-      setProcessing(false);
+      setPlacing(false);
     }
   };
 
@@ -270,6 +324,27 @@ export default function CheckoutPage() {
           />
         ) : (
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            {pendingPayment ? (
+              <section className="space-y-2 rounded-xl border border-yellow-accent/60 bg-yellow-accent/15 p-4">
+                <p className="text-sm font-semibold text-brown">
+                  Payment for {formatINR(pendingPayment.order.totalPaise)} is pending.
+                </p>
+                <p className="text-xs text-brown/80">
+                  Complete it now, or wait — unpaid orders are cancelled automatically after a few
+                  minutes and any reward is released.
+                </p>
+                <Button
+                  type="button"
+                  className="h-11 w-full"
+                  onClick={() => void retryPayment()}
+                  disabled={placing}
+                >
+                  {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Complete payment
+                </Button>
+              </section>
+            ) : null}
+
             {/* Order summary */}
             <section className="rounded-xl border bg-card p-4">
               <h2 className="font-heading text-sm font-semibold">Order summary</h2>
@@ -369,6 +444,7 @@ export default function CheckoutPage() {
                       onValueChange={(value) => {
                         setRedeemItemId(value === "none" ? "" : value);
                         setOtpError(null);
+                        setOtpSent(false);
                       }}
                     >
                       <SelectTrigger className="h-11 bg-background" aria-label="Pick which shawarma is free">
@@ -383,9 +459,7 @@ export default function CheckoutPage() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-brown/80">
-                      A free shawarma doesn't earn stamps.
-                    </p>
+                    <p className="text-xs text-brown/80">A free shawarma doesn't earn stamps.</p>
                   </>
                 ) : (
                   <p className="text-sm text-brown/80">
@@ -395,8 +469,8 @@ export default function CheckoutPage() {
               </section>
             ) : null}
 
-            {/* OTP only when redeeming a reward */}
-            {usingReward ? (
+            {/* OTP only when the business requires it */}
+            {requireOtp ? (
               <section className="space-y-2 rounded-xl border bg-card p-4">
                 <h2 className="font-heading text-sm font-semibold">Confirm your reward</h2>
                 <p className="text-sm text-muted-foreground">
@@ -410,11 +484,23 @@ export default function CheckoutPage() {
                   }}
                   error={Boolean(otpError)}
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full"
+                  onClick={() => void sendOtp()}
+                  disabled={sendingOtp || !isValidIndianPhone(phoneValue)}
+                >
+                  {sendingOtp ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  {otpSent ? "Send a new code" : "Send code"}
+                </Button>
                 {otpError ? (
                   <p className="text-sm font-medium text-destructive">{otpError}</p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Demo OTP: {DUMMY_OTP}</p>
-                )}
+                ) : devCode ? (
+                  <p className="text-xs text-muted-foreground">Local test code: {devCode}</p>
+                ) : otpSent ? (
+                  <p className="text-xs text-muted-foreground">The code expires in 5 minutes.</p>
+                ) : null}
               </section>
             ) : null}
 
@@ -435,13 +521,15 @@ export default function CheckoutPage() {
                 <PriceText paise={totalPaise} />
               </div>
               {menu?.outlet.address ? (
-                <p className="pt-1 text-xs text-muted-foreground">Pickup at {menu.outlet.name} · {menu.outlet.address}</p>
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Pickup at {menu.outlet.name} · {menu.outlet.address}
+                </p>
               ) : null}
             </section>
 
-            <Button type="submit" className="h-12 w-full text-base" disabled={placing}>
+            <Button type="submit" className="h-12 w-full text-base" disabled={placing || Boolean(pendingPayment)}>
               {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              Pay now · {formatINR(totalPaise)}
+              {placing ? "Starting payment…" : `Pay now · ${formatINR(totalPaise)}`}
             </Button>
 
             <p className="text-center text-xs text-muted-foreground">
@@ -458,17 +546,6 @@ export default function CheckoutPage() {
           </form>
         )}
       </div>
-
-      <MockGatewayDialog
-        open={gatewayOpen}
-        onOpenChange={setGatewayOpen}
-        amountPaise={totalPaise}
-        businessName={menu?.business.name}
-        processing={processing}
-        error={gatewayError}
-        onSuccess={() => void handleSuccess()}
-        onFailure={() => void handleFailure()}
-      />
     </CustomerShell>
   );
 }

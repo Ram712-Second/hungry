@@ -49,7 +49,7 @@ export default function RewardsPage() {
       setLoading(true);
       setError(null);
       try {
-        const result = await loyaltyService.lookup(value);
+        const result = await loyaltyService.lookup(value, outletSlug);
         setLookup(result);
         setPhone(value);
       } catch (err) {
@@ -58,7 +58,7 @@ export default function RewardsPage() {
         setLoading(false);
       }
     },
-    [setPhone],
+    [setPhone, outletSlug],
   );
 
   useEffect(() => {
@@ -208,11 +208,6 @@ export default function RewardsPage() {
                           <span className="font-normal text-muted-foreground">
                             {formatDateShort(order.createdAt)}
                           </span>
-                        </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {order.items
-                            .map((item) => `${item.quantity}× ${item.nameSnapshot}`)
-                            .join(", ")}
                         </p>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-1">
