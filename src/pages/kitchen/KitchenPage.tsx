@@ -20,47 +20,9 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { formatINR } from "@/lib/format";
 import { errorMessage, formatDate, formatTime, todayISO } from "@/lib/helpers";
+import { playAlertSound, unlockAlertAudio } from "@/lib/alertSound";
 
 const POLL_MS = 5000;
-
-/** One shared audio context, created on first use (browsers need a tap first). */
-let audioCtx: AudioContext | null = null;
-function ensureAudioContext(): AudioContext | null {
-  try {
-    if (!audioCtx) {
-      const Ctor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return null;
-      audioCtx = new Ctor();
-    }
-    return audioCtx;
-  } catch {
-    return null;
-  }
-}
-
-/** Short beep built with the Web Audio API — no sound file needed. */
-function playBeep() {
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
-  if (ctx.state === "suspended") void ctx.resume();
-  try {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = 880;
-    const start = ctx.currentTime;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.4);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(start);
-    osc.stop(start + 0.42);
-  } catch {
-    /* audio is best-effort in the demo */
-  }
-}
 
 /**
  * Kitchen screen (section 7.2) — a full-screen board with New / Preparing /
@@ -130,7 +92,7 @@ export default function KitchenPage() {
         } else {
           const newcomers = paidIds.filter((id) => !seen.has(id));
           board.forEach((o) => seen.add(o.id));
-          if (newcomers.length && !mutedRef.current) playBeep();
+          if (newcomers.length && !mutedRef.current) playAlertSound();
         }
       } catch (err) {
         if (!silent) setError(errorMessage(err));
@@ -210,6 +172,12 @@ export default function KitchenPage() {
     }
   };
 
+  const testSound = async () => {
+    const ok = await unlockAlertAudio(true);
+    if (ok) toast.success("Test sound played");
+    else toast.error("Tap the page, then press Test sound again.");
+  };
+
   const signOut = async () => {
     await logout();
     navigate("/login", { replace: true });
@@ -267,15 +235,8 @@ export default function KitchenPage() {
               variant="outline"
               size="sm"
               className="h-11"
-              onClick={() => {
-                playBeep();
-                toast.success("Test sound played");
-              }}
+              onClick={() => void testSound()}
             >
-              <Bell className="h-4 w-4" />
-              Test sound
-            </Button>
-            <Button size="sm" className="h-11" onClick={() => playBeep()}>
               <Bell className="h-4 w-4" />
               Test sound
             </Button>

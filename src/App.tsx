@@ -2,7 +2,9 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
+import { OrderAlertProvider } from "@/context/OrderAlertContext";
 import { AdminLayout } from "@/components/shared/AdminLayout";
+import { OrderAlertBanner } from "@/components/shared/OrderAlertBanner";
 import { RoleGuard } from "@/components/shared/RoleGuard";
 import { ThemeProvider, useTheme } from "@/components/shared/ThemeProvider";
 import { OWNER_NAV, SUPER_NAV } from "@/lib/nav";
@@ -40,7 +42,8 @@ export default function App() {
     <ThemeProvider>
       <AuthProvider>
         <CartProvider>
-          <Routes>
+          <OrderAlertProvider>
+            <Routes>
             {/* Customer (no login) — built in step 2 */}
             <Route path="/m/:outletSlug" element={<MenuPage />} />
             <Route path="/m/:outletSlug/checkout" element={<CheckoutPage />} />
@@ -102,8 +105,10 @@ export default function App() {
             <Route path="/privacy" element={<LegalPage kind="privacy" />} />
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-          <ThemedToaster />
+            </Routes>
+            <ThemedToaster />
+            <OrderAlertBanner />
+          </OrderAlertProvider>
         </CartProvider>
       </AuthProvider>
     </ThemeProvider>

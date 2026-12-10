@@ -20,6 +20,7 @@ import type { NavItem } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
 import { SkipLink } from "./SkipLink";
+import { OrderAlertButton } from "./OrderAlertButton";
 
 function BrandMark() {
   return (
@@ -128,6 +129,7 @@ export function AdminLayout({ nav }: { nav: NavItem[] }) {
           </div>
 
           <div className="ml-auto flex items-center gap-1">
+            <OrderAlertButton />
             <Button
               variant="ghost"
               size="icon"

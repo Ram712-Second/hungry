@@ -28,6 +28,7 @@ follows `Hungry Wheels Database Design and AI Build Prompt (1).md`, sections 10�
 | Branding changes in settings history (026) | Applied |
 | Storage owner SELECT policy for upserts (027) | Applied |
 | Menu/logo image uploads to Storage | Implemented |
+| In-app order alerts (banner + chime) | Implemented |
 | Edge Functions | Deployed |
 | Frontend service layer | Migrated from mocks to the real backend |
 
@@ -169,7 +170,22 @@ the upload uses the signed-in owner's JWT; no server secret is exposed. A
 superadmin creating a brand-new business can still attach a small logo as a data
 URL until the owner signs in.
 
-### 4.7 Daily availability
+### 4.7 Order alerts
+
+Owner and staff pages now share a global new-order alert:
+
+- Bell icon in the header → **Enable alerts** / **Test sound** / **Turn off sound**.
+- A paid order shows a banner with token, item count and total, plus **Open kitchen**.
+- Realtime delivers instantly; a 15-second poll is the fallback.
+- The chime repeats every 12 seconds until dismissed or opened (while the tab is visible).
+- Browsers need one tap before audio is allowed; the bell button and the banner’s
+  **Enable sound** button both unlock it.
+- The kitchen page has its own board and sound; global banners are suppressed there.
+- Browser notifications are used only when the tab is hidden and permission is
+  granted. Full background push (PWA/service worker) and Telegram are separate
+  later layers.
+
+### 4.8 Daily availability
 
 The customer menu shows only items with a `daily_availability` row for today
 (Asia/Kolkata). The owner must open **Admin → Today's availability** each morning

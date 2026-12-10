@@ -163,6 +163,9 @@ All routes are defined in [`src/App.tsx`](./src/App.tsx).
 - Platform dashboard, Businesses (+ [`BusinessDialog`](./src/components/super/BusinessDialog.tsx)), Business detail (tabs), Plans (+ [`PlanDialog`](./src/components/super/PlanDialog.tsx)), Subscriptions, Audit logs.
 
 ### 5.6 Shared infrastructure
+- **Order alerts:** a global paid-order banner + chime for owner/staff pages, with
+  a header bell to enable/test the sound. Realtime + 15s polling fallback; the
+  kitchen board keeps its own sound.
 - **Layouts:** [`CustomerShell`](./src/components/shared/CustomerShell.tsx), [`AdminLayout`](./src/components/shared/AdminLayout.tsx), [`SkipLink`](./src/components/shared/SkipLink.tsx).
 - **Primitives:** `PageHeader`, `StatCard`, `ChartCard`, `DataTable<T>`, `StatusBadge`, `States` (`EmptyState` / `ErrorState` / `LoadingSkeleton` / `InlineNotice`), `ConfirmDialog`, `FormField`, `ImageUpload`, `ToggleRow`, `SettingsSection`, `PriceText`, `PhoneInput`, `OtpInput`.
 - **UI kit:** 25 shadcn-style components under [`src/components/ui`](./src/components/ui).
