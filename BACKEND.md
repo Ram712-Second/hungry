@@ -26,6 +26,7 @@ follows `Hungry Wheels Database Design and AI Build Prompt (1).md`, sections 10â
 | Advisor hardening (024) | Applied |
 | Superadmin feature flags enforced (025) | Applied |
 | Branding changes in settings history (026) | Applied |
+| Storage owner SELECT policy for upserts (027) | Applied |
 | Menu/logo image uploads to Storage | Implemented |
 | Edge Functions | Deployed |
 | Frontend service layer | Migrated from mocks to the real backend |
